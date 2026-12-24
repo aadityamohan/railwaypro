@@ -36,6 +36,7 @@ export function useRealtimeData() {
     useStore()
 
   const companyId = currentUser?.companyId
+  const role = currentUser?.role
 
   useEffect(() => {
     if (!companyId) return
@@ -78,11 +79,14 @@ export function useRealtimeData() {
       }, onErr('incidents'))
     )
 
-    unsubs.push(
-      onSnapshot(query(cColRef(companyId, SUB.AUDIT_LOGS), orderBy('timestamp', 'desc')), (snap) => {
-        setAuditLogs(snapToArr<AuditLog>(snap))
-      }, onErr('auditLogs'))
-    )
+    // Workers may write audit entries but not read them (firestore.rules)
+    if (role !== 'worker') {
+      unsubs.push(
+        onSnapshot(query(cColRef(companyId, SUB.AUDIT_LOGS), orderBy('timestamp', 'desc')), (snap) => {
+          setAuditLogs(snapToArr<AuditLog>(snap))
+        }, onErr('auditLogs'))
+      )
+    }
 
     unsubs.push(
       onSnapshot(query(cColRef(companyId, SUB.RETAILERS), orderBy('createdAt', 'desc')), (snap) => {
@@ -91,5 +95,5 @@ export function useRealtimeData() {
     )
 
     return () => unsubs.forEach((u) => u())
-  }, [companyId, setProjects, setTasks, setWorkers, setEquipment, setInventory, setIncidents, setAuditLogs, setRetailers])
+  }, [companyId, role, setProjects, setTasks, setWorkers, setEquipment, setInventory, setIncidents, setAuditLogs, setRetailers])
 }

@@ -33,23 +33,44 @@ service cloud.firestore {
       return isMember(companyId) && getRole() == 'manager';
     }
 
+    function ownsCompany(companyId) {
+      return get(/databases/$(database)/documents/companies/$(companyId)).data.createdBy == request.auth.uid;
+    }
+
     function canWrite(companyId) {
       return isAdmin(companyId) || isManager(companyId);
     }
 
     // Users collection — root level (auth, not company-scoped)
     match /users/{uid} {
-      allow read: if isAuth();
-      allow write: if request.auth.uid == uid;
+      allow read: if isAuth() && (request.auth.uid == uid || isMember(resource.data.companyId));
+
+      // Everyone starts as a worker. Joining with an invite code happens here or in update.
+      allow create: if isAuth() && request.auth.uid == uid
+        && request.resource.data.role == 'worker';
+
+      // You cannot promote yourself or move companies. The two exceptions: joining a first
+      // company without changing role, and becoming admin of a company you created.
+      allow update: if isAuth() && request.auth.uid == uid && (
+        !request.resource.data.diff(resource.data).affectedKeys().hasAny(['role', 'companyId'])
+        || (resource.data.get('companyId', null) == null
+            && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['role']))
+        || (request.resource.data.role == 'admin' && ownsCompany(request.resource.data.companyId))
+      );
+
+      allow delete: if false;
     }
 
     // Companies collection
     match /companies/{companyId} {
       // Public read on the top-level doc so unauthenticated users can validate
       // an invite code during signup. Sub-collections are still protected below.
-      allow read: if true;
-      allow create: if isAuth();
-      allow update: if isAdmin(companyId);
+      // No listing: the document ids are the invite codes.
+      allow get: if true;
+      allow list: if false;
+      allow create: if isAuth() && request.resource.data.createdBy == request.auth.uid;
+      allow update: if isAdmin(companyId)
+        && request.resource.data.createdBy == resource.data.createdBy;
       allow delete: if false;
 
       // Projects
