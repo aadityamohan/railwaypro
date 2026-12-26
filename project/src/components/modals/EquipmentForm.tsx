@@ -3,7 +3,7 @@ import { Dialog } from '@/components/ui/Dialog'
 import { Input, Select } from '@/components/ui/Input'
 import { ImageUpload } from '@/components/ui/ImageUpload'
 import { createEquipment, updateEquipment } from '@/lib/firestore'
-import { uploadImage, equipmentImagePath } from '@/lib/storage'
+import { toDataUrl } from '@/lib/attachments'
 import { useCurrentUser } from '@/store'
 import { localDate, statusOptions } from '@/utils'
 import type { Equipment } from '@/types'
@@ -22,18 +22,12 @@ export function EquipmentForm({ existing: e, onClose }: { existing?: Equipment; 
   })
 
   async function run() {
-    const data = { ...form, name: form.name.trim(), hoursToday: Number(form.hoursToday) }
-    let id = e?.id
-    if (id) await updateEquipment(id, data, user)
-    else id = await createEquipment(data, user)
-    if (photo) {
-      try {
-        await updateEquipment(id, { imageUrl: await uploadImage(photo, equipmentImagePath(id, photo.name)) }, user)
-      } catch (err) {
-        console.error(err)
-        return `${data.name} saved, but the photo did not upload. Open it to try again.`
-      }
+    const data = {
+      ...form, name: form.name.trim(), hoursToday: Number(form.hoursToday),
+      ...(photo && { imageUrl: await toDataUrl(photo) }),
     }
+    if (e) await updateEquipment(e.id, data, user)
+    else await createEquipment(data, user)
     return e ? `${data.name} saved` : `${data.name} added`
   }
 

@@ -9,9 +9,9 @@ import { Empty, PageBar, SearchBox, useOpenItem } from '@/components/ui/Page'
 import { Status } from '@/components/ui/Status'
 import { adjustStock, createInventoryItem, updateInventoryItem } from '@/lib/firestore'
 import { stockStatus } from '@/lib/insights'
-import { uploadImage, inventoryBillPath } from '@/lib/storage'
+import { toDataUrl } from '@/lib/attachments'
 import { cn, humanize, rupees } from '@/utils'
-import type { AppUser, InventoryItem } from '@/types'
+import type { InventoryItem } from '@/types'
 
 const CATEGORIES: [string, string][] = [
   ['', 'Choose a category'], ['track', 'Track'], ['civil', 'Civil'], ['electrical', 'Electrical'],
@@ -24,16 +24,6 @@ const UNITS: [string, string][] = [
 
 const statusOf = (i: InventoryItem) => stockStatus(i.quantity, i.reorderLevel)
 const amount = (n: number, unit: string) => `${n.toLocaleString('en-IN')} ${unit}`
-
-async function uploadBill(id: string, file: File, user: AppUser) {
-  try {
-    await updateInventoryItem(id, { billImageUrl: await uploadImage(file, inventoryBillPath(id, file.name)) }, user)
-    return ''
-  } catch (err) {
-    console.error(err)
-    return ' The bill did not upload. Open the item to try again.'
-  }
-}
 
 export function InventoryPage() {
   const inventory = useInventory()
@@ -127,11 +117,10 @@ function ItemDialog({ item: i, onClose }: { item: InventoryItem; onClose: () => 
   async function run() {
     if (after < 0) throw new Error(`Only ${amount(i.quantity, i.unit)} in stock.`)
     const status = stockStatus(after, Number(reorderLevel))
-    const edits = { reorderLevel: Number(reorderLevel), pricePerUnit: Number(price) }
-    if (edits.reorderLevel !== i.reorderLevel || edits.pricePerUnit !== (i.pricePerUnit ?? 0)) await updateInventoryItem(i.id, { ...edits, status }, user)
+    const edits = { reorderLevel: Number(reorderLevel), pricePerUnit: Number(price), ...(bill && { billImageUrl: await toDataUrl(bill) }) }
+    if (bill || edits.reorderLevel !== i.reorderLevel || edits.pricePerUnit !== (i.pricePerUnit ?? 0)) await updateInventoryItem(i.id, { ...edits, status }, user)
     if (change) await adjustStock(i.id, change, status, user)
-    const problem = bill ? await uploadBill(i.id, bill, user) : ''
-    return `${i.name}: ${amount(after, i.unit)} in stock.${problem}`
+    return `${i.name}: ${amount(after, i.unit)} in stock.`
   }
 
   return (
@@ -171,10 +160,11 @@ function AddItem({ onClose }: { onClose: () => void }) {
 
   async function run() {
     const quantity = Number(form.quantity), reorderLevel = Number(form.reorderLevel), name = form.name.trim()
-    const id = await createInventoryItem(
-      { ...form, name, quantity, reorderLevel, pricePerUnit: Number(form.pricePerUnit), status: stockStatus(quantity, reorderLevel) }, user)
-    const problem = bill ? await uploadBill(id, bill, user) : ''
-    return `${name} added.${problem}`
+    await createInventoryItem({
+      ...form, name, quantity, reorderLevel, pricePerUnit: Number(form.pricePerUnit), status: stockStatus(quantity, reorderLevel),
+      ...(bill && { billImageUrl: await toDataUrl(bill) }),
+    }, user)
+    return `${name} added.`
   }
 
   return (
