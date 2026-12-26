@@ -1,194 +1,124 @@
-import { useProjects, useWorkers, useIncidents } from '@/store'
-import { Card } from '@/components/ui/Card'
-import { KpiCard } from '@/components/ui/KpiCard'
+import { Download, Mail, Printer } from 'lucide-react'
+import { useCurrentUser, useIncidents, useProjects, useRetailers, useWorkers } from '@/store'
 import { Button } from '@/components/ui/Button'
-import { ProgressBar } from '@/components/ui/ProgressBar'
-import { Download, Mail } from 'lucide-react'
-import { formatCurrency } from '@/utils'
-import { toast } from 'react-hot-toast'
+import { Empty, PageBar } from '@/components/ui/Page'
+import { Status } from '@/components/ui/Status'
+import { Schedule, TrackLine } from '@/components/ui/TrackLine'
+import { balance, byNeed, reportRows, safeDays, schedule, toCsv } from '@/lib/insights'
+import { cn, daysUntil, formatCurrency, formatDate, localDate, plural, rupees } from '@/utils'
 
 export function ReportsPage() {
-  const projects = useProjects()
+  const user = useCurrentUser()!
+  const projects = [...useProjects()].sort(byNeed)
   const workers = useWorkers()
   const incidents = useIncidents()
+  const retailers = useRetailers()
 
-  const avgProgress = projects.length
-    ? Math.round(projects.reduce((a, p) => a + p.progressPercent, 0) / projects.length)
-    : 0
-  const totalBudget = projects.reduce((a, p) => a + p.budgetCr, 0)
-  const totalBudgetUsed = projects.reduce((a, p) => a + p.budgetUsedCr, 0)
-  const budgetPct = totalBudget ? Math.round((totalBudgetUsed / totalBudget) * 100) : 0
+  const budget = projects.reduce((a, p) => a + p.budgetCr, 0)
+  const used = projects.reduce((a, p) => a + p.budgetUsedCr, 0)
+  const running = projects.filter((p) => p.status !== 'completed')
+  const behind = running.filter((p) => { const s = schedule(p); return s && (s.gap < 0 || s.text.includes('past')) })
+  const over = projects.filter((p) => p.budgetUsedCr > p.budgetCr)
   const onSite = workers.filter((w) => w.status === 'active').length
-  const attendancePct = workers.length ? Math.round((onSite / workers.length) * 100) : 0
+  const recent = incidents.filter((i) => i.occurredAt && daysUntil(i.occurredAt) >= -30).length
+  const safe = safeDays(incidents)
+  const dues = (id: string) => retailers.filter((r) => r.projectId === id).reduce((sum, r) => sum + Math.max(0, balance(r)), 0)
+  const allDues = retailers.reduce((sum, r) => sum + Math.max(0, balance(r)), 0)
+  const widest = Math.max(1, ...projects.map((p) => Math.max(p.budgetCr, p.budgetUsedCr)))
 
-  // Zone breakdown (derived from projects)
-  const zoneMap: Record<string, number> = {}
-  projects.forEach((p) => {
-    zoneMap[p.zone] = (zoneMap[p.zone] ?? 0) + p.progressPercent
-  })
-  const zones = Object.entries(zoneMap).map(([zone, total]) => ({
-    zone,
-    avg: Math.round(total / projects.filter((p) => p.zone === zone).length),
-  }))
-
-  const milestones = [
-    { label: 'Phase 1 Survey', status: 'done' },
-    { label: 'Foundation Complete', status: 'done' },
-    { label: 'Track Laying 50%', status: avgProgress >= 55 ? 'done' : avgProgress >= 30 ? 'active' : 'pending' },
-    { label: 'Track Laying 100%', status: avgProgress >= 85 ? 'done' : avgProgress >= 55 ? 'active' : 'pending' },
-    { label: 'Electrical & Signaling', status: avgProgress >= 90 ? 'active' : 'pending' },
-    { label: 'Commissioning', status: avgProgress >= 100 ? 'done' : 'pending' },
+  const summary = [
+    `${plural(running.length, 'project')} running, ${behind.length ? `${behind.length} behind time` : 'none behind time'}.`,
+    `${formatCurrency(used)} spent of ${formatCurrency(budget)}${over.length ? `, ${over.length} over budget` : ''}.`,
+    `${rupees(allDues)} due to suppliers.`,
+    `${onSite} of ${workers.length} crew on site today.`,
+    `${plural(recent, 'incident')} in the last 30 days.`,
   ]
 
+  function download() {
+    // the BOM makes Excel read ₹ and Hindi names correctly
+    const url = URL.createObjectURL(new Blob(['\uFEFF', toCsv(reportRows(projects, retailers))], { type: 'text/csv;charset=utf-8' }))
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `site-report-${localDate()}.csv`
+    a.click()
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
+  }
+
+  const mail = `mailto:?subject=${encodeURIComponent(`Site report, ${formatDate(new Date())}`)}&body=${encodeURIComponent(
+    [`${user.companyName ?? 'RailBuild Pro'}, ${formatDate(new Date())}`, '', ...summary, '', ...projects.map((p) => `${p.name}: ${p.progressPercent}% done. ${schedule(p)?.text ?? 'No dates set'}.`)].join('\r\n'))}`
+
+  if (!projects.length) return <Empty>A report needs at least one project.</Empty>
+
   return (
-    <div className="px-4 py-5 flex flex-col gap-5 animate-fade-up">
-      {/* Header */}
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-lg font-bold text-text-primary">Reports & Analytics</h1>
-          <p className="text-xs text-text-muted">Site-wide performance overview</p>
-        </div>
-      </div>
+    <>
+      <PageBar facts="Made from what your team has recorded, as of now.">
+        <Button icon={<Printer size={18} />} onClick={() => window.print()}>Print or save as PDF</Button>
+        <Button variant="secondary" icon={<Download size={18} />} onClick={download}>Download CSV</Button>
+        <a href={mail} className="inline-flex min-h-11 items-center gap-2 rounded border border-[#7C888A] bg-sheet px-4 text-[15px] font-semibold hover:border-ink"><Mail size={18} /> Email summary</a>
+      </PageBar>
 
-      {/* Export Actions */}
-      <div className="flex gap-2">
-        <Button
-          variant="secondary"
-          size="sm"
-          icon={<Download size={14} />}
-          onClick={() => toast.success('PDF export started (demo)')}
-          className="flex-1"
-        >
-          Export PDF
-        </Button>
-        <Button
-          variant="ghost"
-          size="sm"
-          icon={<Mail size={14} />}
-          onClick={() => toast.success('Report emailed to stakeholders (demo)')}
-          className="flex-1"
-        >
-          Email Report
-        </Button>
-      </div>
+      {/* one sheet of paper, on screen and in print */}
+      <article className="sheet px-5 py-6 lg:px-10 lg:py-9 print:p-0">
+        <header className="mb-8 border-b-[3px] border-ink pb-5">
+          <p className="text-[28px] font-extrabold leading-8 lg:text-[34px] lg:leading-10">{user.companyName}</p>
+          <p className="mb-4 text-lg text-muted">Site report, {formatDate(new Date())}</p>
+          <p className="max-w-[62ch] text-xl leading-7">{summary.join(' ')}</p>
+        </header>
 
-      {/* Donut Chart */}
-      <Card className="flex flex-col items-center gap-4">
-        <p className="text-xs font-semibold text-text-muted uppercase tracking-widest self-start">Overall Completion</p>
-        <DonutChart value={avgProgress} />
-        <div className="grid grid-cols-3 gap-4 w-full text-center">
-          <div>
-            <p className="font-mono text-lg font-bold text-success">{projects.filter((p) => p.status === 'completed').length}</p>
-            <p className="text-xs text-text-muted">Completed</p>
-          </div>
-          <div>
-            <p className="font-mono text-lg font-bold text-accent">{projects.filter((p) => p.status === 'on_track').length}</p>
-            <p className="text-xs text-text-muted">On Track</p>
-          </div>
-          <div>
-            <p className="font-mono text-lg font-bold text-danger">{projects.filter((p) => p.status === 'delayed').length}</p>
-            <p className="text-xs text-text-muted">Delayed</p>
-          </div>
-        </div>
-      </Card>
-
-      {/* KPI Grid */}
-      <div className="grid grid-cols-2 gap-3">
-        <KpiCard label="Avg Progress" value={`${avgProgress}%`} color="success" />
-        <KpiCard label="Budget Used" value={`${budgetPct}%`} sub={formatCurrency(totalBudgetUsed)} color={budgetPct > 80 ? 'danger' : 'accent'} />
-        <KpiCard label="Incidents" value={incidents.length} color={incidents.length > 0 ? 'danger' : 'default'} />
-        <KpiCard label="Attendance" value={`${attendancePct}%`} color={attendancePct > 80 ? 'success' : 'accent'} />
-      </div>
-
-      {/* Output by Zone */}
-      {zones.length > 0 && (
-        <Card>
-          <p className="text-xs font-semibold text-text-muted uppercase tracking-widest mb-4">Progress by Zone</p>
-          <div className="flex flex-col gap-3">
-            {zones.map(({ zone, avg }) => (
-              <div key={zone}>
-                <div className="flex justify-between text-xs mb-1.5">
-                  <span className="text-text-primary font-medium">{zone}</span>
-                  <span className="font-mono text-text-muted">{avg}%</span>
-                </div>
-                <ProgressBar value={avg} color={avg >= 80 ? 'success' : avg >= 50 ? 'accent' : 'danger'} size="md" />
+        <section className="mb-9">
+          <h2 className="mb-2 text-xl">Work against time</h2>
+          {projects.map((p) => (
+            <div key={p.id} className="grid break-inside-avoid items-center gap-x-8 gap-y-1 border-t border-rule py-3 lg:grid-cols-[220px_1fr_150px] print:grid-cols-[170px_1fr_120px]">
+              <div className="flex justify-between gap-4 lg:block print:block">
+                <p className="mb-1.5"><span className="block font-semibold leading-5">{p.name}</span><span className="text-[15px] text-muted">{p.zone}</span></p>
+                <Status value={p.status} className="self-start" />
               </div>
-            ))}
-          </div>
-        </Card>
-      )}
-
-      {/* Budget by Project */}
-      {projects.length > 0 && (
-        <Card>
-          <p className="text-xs font-semibold text-text-muted uppercase tracking-widest mb-4">Budget Utilisation</p>
-          <div className="flex flex-col gap-3">
-            {projects.map((p) => {
-              const pct = p.budgetCr ? Math.round((p.budgetUsedCr / p.budgetCr) * 100) : 0
-              return (
-                <div key={p.id}>
-                  <div className="flex justify-between text-xs mb-1.5">
-                    <span className="text-text-primary font-medium truncate mr-2">{p.name}</span>
-                    <span className="font-mono text-text-muted flex-shrink-0">{pct}%</span>
-                  </div>
-                  <ProgressBar value={pct} color={pct > 90 ? 'danger' : pct > 75 ? 'accent' : 'success'} size="md" />
-                </div>
-              )
-            })}
-          </div>
-        </Card>
-      )}
-
-      {/* Milestone Timeline */}
-      <Card>
-        <p className="text-xs font-semibold text-text-muted uppercase tracking-widest mb-4">Milestone Timeline</p>
-        <div className="flex flex-col gap-3">
-          {milestones.map((m, i) => (
-            <div key={i} className="flex items-center gap-3">
-              <div className={`w-4 h-4 rounded-full flex-shrink-0 ${
-                m.status === 'done' ? 'bg-success' : m.status === 'active' ? 'bg-accent' : 'bg-surface-2 border border-surface-2'
-              }`} />
-              <div className="w-px h-4 bg-surface-2 absolute ml-1.5 mt-4" />
-              <span className={`text-sm ${m.status === 'done' ? 'text-text-primary' : m.status === 'active' ? 'text-accent' : 'text-text-muted'}`}>
-                {m.label}
-              </span>
-              <span className={`ml-auto text-xs ${
-                m.status === 'done' ? 'text-success' : m.status === 'active' ? 'text-accent' : 'text-text-muted/50'
-              }`}>
-                {m.status === 'done' ? '✓' : m.status === 'active' ? '⟳' : '○'}
-              </span>
+              <TrackLine project={p} />
+              <p className="flex items-baseline justify-between lg:block lg:text-right print:block print:text-right">
+                <span className="block text-[26px] font-extrabold leading-7">{p.progressPercent}%</span>
+                {p.status !== 'completed' && <Schedule project={p} className="text-[15px]" />}
+              </p>
             </div>
           ))}
-        </div>
-      </Card>
-    </div>
-  )
-}
+        </section>
 
-function DonutChart({ value }: { value: number }) {
-  const r = 52
-  const circ = 2 * Math.PI * r
-  const offset = circ - (value / 100) * circ
+        <section className="mb-9">
+          <h2 className="mb-2 text-xl">Money</h2>
+          <table className="data -mx-3 !w-[calc(100%+1.5rem)] max-lg:mx-0 max-lg:!w-full [&_tr]:max-lg:!px-0">
+            <thead><tr><th>Project</th><th className="lg:w-[34%]">Spent against budget</th><th className="num">Left</th><th className="num">Supplier dues</th></tr></thead>
+            <tbody>
+              {projects.map((p) => {
+                const left = p.budgetCr - p.budgetUsedCr
+                return (
+                  <tr key={p.id}>
+                    <td className="font-semibold max-lg:col-span-2">{p.name}</td>
+                    <td className="max-lg:col-span-2">
+                      <span className="leading-5">{formatCurrency(p.budgetUsedCr)} of {formatCurrency(p.budgetCr)}</span>
+                      <div aria-hidden className="relative mt-1 h-2.5">
+                        <div className="absolute inset-y-0 left-0 bg-rule" style={{ width: `${(p.budgetCr / widest) * 100}%` }} />
+                        <div className="absolute inset-y-0 left-0 bg-ink" style={{ width: `${(Math.min(p.budgetUsedCr, p.budgetCr) / widest) * 100}%` }} />
+                        {left < 0 && <div className="absolute inset-y-0 bg-stop" style={{ left: `${(p.budgetCr / widest) * 100}%`, width: `${(-left / widest) * 100}%` }} />}
+                      </div>
+                    </td>
+                    <td data-label="Left" className={cn('num', left < 0 && 'font-semibold text-stop')}>{left < 0 ? `${formatCurrency(-left)} over` : formatCurrency(left)}</td>
+                    <td data-label="Supplier dues" className="num">{rupees(dues(p.id))}</td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        </section>
 
-  return (
-    <div className="relative w-40 h-40">
-      <svg className="w-full h-full -rotate-90" viewBox="0 0 120 120">
-        <circle cx="60" cy="60" r={r} fill="none" stroke="#1e2840" strokeWidth="12" />
-        <circle
-          cx="60" cy="60" r={r}
-          fill="none"
-          stroke="#2dd4a0"
-          strokeWidth="12"
-          strokeDasharray={circ}
-          strokeDashoffset={offset}
-          strokeLinecap="round"
-          className="transition-all duration-1000"
-        />
-      </svg>
-      <div className="absolute inset-0 flex flex-col items-center justify-center">
-        <span className="font-mono font-bold text-2xl text-text-primary">{value}%</span>
-        <span className="text-xs text-text-muted">Complete</span>
-      </div>
-    </div>
+        <section>
+          <h2 className="mb-2 text-xl">People and safety</h2>
+          <dl className="grid grid-cols-[1fr_auto] gap-y-2 border-t border-rule pt-3 lg:max-w-md [&>dd]:text-right">
+            <dt>On site today</dt><dd>{onSite} of {workers.length}</dd>
+            <dt>Incidents in the last 30 days</dt><dd>{recent}</dd>
+            <dt>Days since the last incident</dt><dd>{safe ?? 'None logged'}</dd>
+            <dt>Crew without a certificate</dt><dd>{workers.filter((w) => !w.certifications?.length).length}</dd>
+          </dl>
+        </section>
+      </article>
+    </>
   )
 }

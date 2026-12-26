@@ -133,6 +133,7 @@ export interface WeeklyReport {
 }
 
 export interface PaymentEntry {
+  id?: string
   amount: number
   date: string
   note?: string

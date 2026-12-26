@@ -1,203 +1,126 @@
-import { useState, useEffect } from 'react'
-import { Shield, AlertTriangle, Plus } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
+import { AlertTriangle } from 'lucide-react'
 import { toast } from 'react-hot-toast'
-import { useIncidents, useWorkers, useCurrentUser } from '@/store'
-import { Card } from '@/components/ui/Card'
-import { KpiCard } from '@/components/ui/KpiCard'
-import { Badge } from '@/components/ui/Badge'
+import { useCurrentUser, useIncidents, useProjects, useWorkers } from '@/store'
 import { Button } from '@/components/ui/Button'
-import { LogIncidentModal } from '@/components/modals/LogIncident'
-import { upsertChecklistItem } from '@/lib/firestore'
-import { cn } from '@/utils'
+import { PageBar } from '@/components/ui/Page'
+import { Status } from '@/components/ui/Status'
+import { IncidentForm } from '@/components/modals/IncidentForm'
+import { upsertChecklistItem, watchChecklist } from '@/lib/firestore'
+import { incidentType, safeDays } from '@/lib/insights'
+import { formatDate, humanize, localDate, motionOk, plural } from '@/utils'
 
-const DEFAULT_CHECKLIST = [
-  { id: 'ppe', label: 'PPE inspection completed for all crew' },
-  { id: 'tools', label: 'All tools accounted and serviceable' },
-  { id: 'equipment_check', label: 'Equipment pre-start checks done' },
-  { id: 'exclusion_zones', label: 'Exclusion zones marked and enforced' },
-  { id: 'emergency_plan', label: 'Emergency response plan reviewed' },
-  { id: 'communication', label: 'Radio check with all zones' },
-  { id: 'weather', label: 'Weather and environmental check done' },
-  { id: 'hazards', label: 'Site hazard walk-through completed' },
+const CHECKS = [
+  ['ppe', 'PPE is inspected for everyone'],
+  ['tools', 'Tools are counted and fit to use'],
+  ['equipment_check', 'Machines are checked before starting'],
+  ['exclusion_zones', 'No-go areas are marked and kept clear'],
+  ['emergency_plan', 'Emergency plan is reviewed'],
+  ['communication', 'Radios are checked with every zone'],
+  ['weather', 'Weather and surroundings are checked'],
+  ['hazards', 'Site is walked and hazards noted'],
 ]
 
+/** The tick comes down on the sheet like a rubber stamp */
+function stamp(box: HTMLElement) {
+  if (motionOk()) box.animate([{ transform: 'scale(1.5)' }, { transform: 'none' }], { duration: 110, easing: 'cubic-bezier(.5,0,1,.6)' })
+}
+
 export function SafetyPage() {
-  const incidents = useIncidents()
-  const workers = useWorkers()
-  const currentUser = useCurrentUser()
-  const [showLogIncident, setShowLogIncident] = useState(false)
-  const [checkedItems, setCheckedItems] = useState<Set<string>>(new Set())
+  const user = useCurrentUser()!
+  const incidents = [...useIncidents()].sort((a, b) => (b.occurredAt || '').localeCompare(a.occurredAt || ''))
+  const uncertified = useWorkers().filter((w) => !w.certifications?.length).length
+  const projects = useProjects()
+  const [logging, setLogging] = useState(false)
+  const [ticked, setTicked] = useState<Set<string> | null>(null)
+  const today = localDate()
 
-  const today = new Date().toISOString().split('T')[0]
+  // Fires on every local write too, and puts a refused tick back
+  useEffect(() => watchChecklist(today, user, setTicked), [today, user])
 
-  // Calculate safe days (days since last incident)
-  const safeDays = (() => {
-    if (incidents.length === 0) return 30
-    const last = incidents[0]
-    const lastDate = new Date(last.occurredAt || last.id)
-    const diff = Math.floor((Date.now() - lastDate.getTime()) / 86400000)
-    return Math.max(0, diff)
-  })()
-
-  const certOverdue = workers.filter((w) => w.certifications?.length === 0).length
-  const ppeCompliance = workers.length
-    ? Math.round((workers.filter((w) => w.status === 'active').length / workers.length) * 100)
-    : 100
-  const nearMisses = incidents.filter((i) => i.type === 'near_miss').length
-
-  async function toggleItem(itemId: string) {
-    if (!currentUser) return
-    const next = new Set(checkedItems)
-    if (next.has(itemId)) {
-      next.delete(itemId)
-    } else {
-      next.add(itemId)
-    }
-    setCheckedItems(next)
+  async function toggle(id: string, checked: boolean) {
+    const next = new Set(ticked)
+    if (checked) next.add(id)
+    else next.delete(id)
+    setTicked(next)
     try {
-      await upsertChecklistItem(today, itemId, next.has(itemId), currentUser)
+      await upsertChecklistItem(today, id, checked, user)
     } catch {
-      toast.error('Failed to save checklist')
+      toast.error('Could not save that. Try again.')
     }
   }
 
-  const checkedCount = checkedItems.size
-  const totalItems = DEFAULT_CHECKLIST.length
+  const done = ticked?.size ?? 0
+  const left = CHECKS.length - done
+  const safe = safeDays(incidents)
+  const nearMisses = incidents.filter((i) => incidentType(i.type) === 'near_miss').length
 
   return (
-    <div className="px-4 py-5 flex flex-col gap-5 animate-fade-up">
-      {/* Header */}
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-lg font-bold text-text-primary">Safety</h1>
-          <p className="text-xs text-text-muted">Today: {new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'short' })}</p>
-        </div>
-        <Button
-          size="sm"
-          variant="danger"
-          icon={<AlertTriangle size={14} />}
-          onClick={() => setShowLogIncident(true)}
-        >
-          Log Incident
-        </Button>
-      </div>
+    <>
+      <PageBar facts={!ticked ? 'Getting today’s checks…' : left ? `${plural(left, 'check')} left for today.` : 'All of today’s checks are done.'}>
+        <Button variant="danger" icon={<AlertTriangle size={18} />} onClick={() => setLogging(true)}>Log incident</Button>
+      </PageBar>
 
-      {/* Safe Days Streak */}
-      <Card className="flex flex-col items-center py-6 bg-gradient-to-br from-surface to-surface-2 border border-surface-2">
-        <div className="w-20 h-20 bg-success/20 rounded-full flex flex-col items-center justify-center border-4 border-success/40 mb-3">
-          <span className="font-mono font-bold text-3xl text-success">{safeDays}</span>
-        </div>
-        <p className="font-semibold text-text-primary">Safe Days</p>
-        <p className="text-xs text-text-muted mt-1">
-          {safeDays === 0 ? 'Incident logged today' : `${safeDays} days without a recordable incident`}
-        </p>
-        {safeDays >= 30 && (
-          <Badge className="mt-3 bg-success/20 text-success border border-success/30">
-            <Shield size={11} className="mr-1" />
-            Safety Milestone
-          </Badge>
-        )}
-      </Card>
-
-      {/* KPI grid */}
-      <div className="grid grid-cols-2 gap-3">
-        <KpiCard label="Safe Days" value={safeDays} color="success" />
-        <KpiCard label="Cert Overdue" value={certOverdue} color={certOverdue > 0 ? 'danger' : 'default'} />
-        <KpiCard label="PPE Compliance" value={`${ppeCompliance}%`} color={ppeCompliance >= 90 ? 'success' : 'accent'} />
-        <KpiCard label="Near Misses" value={nearMisses} color={nearMisses > 0 ? 'accent' : 'default'} />
-      </div>
-
-      {/* Daily Safety Checklist */}
-      <Card>
-        <div className="flex items-center justify-between mb-4">
-          <div>
-            <p className="text-sm font-semibold text-text-primary">Daily Safety Checklist</p>
-            <p className="text-xs text-text-muted mt-0.5">{checkedCount}/{totalItems} items completed</p>
-          </div>
-          <Badge className={checkedCount === totalItems ? 'bg-success/20 text-success border-success/30' : 'bg-surface-2 text-text-muted border-surface-2'}>
-            {checkedCount === totalItems ? '✓ Complete' : `${Math.round((checkedCount / totalItems) * 100)}%`}
-          </Badge>
-        </div>
-
-        {/* Progress */}
-        <div className="w-full bg-surface-2 rounded-full h-1.5 mb-4">
-          <div
-            className="h-1.5 bg-success rounded-full transition-all duration-500"
-            style={{ width: `${(checkedCount / totalItems) * 100}%` }}
-          />
-        </div>
-
-        <div className="flex flex-col gap-2">
-          {DEFAULT_CHECKLIST.map((item) => {
-            const checked = checkedItems.has(item.id)
-            return (
-              <button
-                key={item.id}
-                onClick={() => toggleItem(item.id)}
-                className={cn(
-                  'flex items-center gap-3 p-3 rounded-xl text-left transition-all',
-                  checked ? 'bg-success/10 border border-success/20' : 'bg-surface-2 border border-transparent hover:border-surface-2'
-                )}
-              >
-                <div className={cn(
-                  'w-5 h-5 rounded-md border-2 flex items-center justify-center flex-shrink-0 transition-all',
-                  checked ? 'bg-success border-success' : 'border-text-muted/40'
-                )}>
-                  {checked && (
-                    <svg width="10" height="8" viewBox="0 0 10 8" fill="none">
-                      <path d="M1 4L3.5 6.5L9 1" stroke="#0a0e17" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-                    </svg>
-                  )}
-                </div>
-                <span className={cn('text-sm', checked ? 'text-text-primary line-through text-text-muted' : 'text-text-primary')}>
-                  {item.label}
-                </span>
-              </button>
-            )
-          })}
-        </div>
-      </Card>
-
-      {/* Recent Incidents */}
-      {incidents.length > 0 && (
-        <div>
-          <h2 className="text-xs font-semibold text-text-muted uppercase tracking-widest mb-3">Recent Incidents</h2>
-          <div className="flex flex-col gap-3">
-            {incidents.slice(0, 5).map((incident) => (
-              <Card key={incident.id} className="flex items-start gap-3">
-                <div className={cn(
-                  'w-8 h-8 rounded-xl flex items-center justify-center flex-shrink-0',
-                  incident.severity === 'critical' ? 'bg-danger/20' :
-                  incident.severity === 'high' ? 'bg-danger/10' : 'bg-accent/10'
-                )}>
-                  <AlertTriangle size={15} className={
-                    incident.severity === 'critical' || incident.severity === 'high' ? 'text-danger' : 'text-accent'
-                  } />
-                </div>
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-center gap-2">
-                    <p className="text-sm font-medium text-text-primary capitalize">{incident.type?.replace(/_/g, ' ')}</p>
-                    <Badge className={cn(
-                      'text-[10px]',
-                      incident.severity === 'critical' ? 'bg-danger/20 text-danger border-danger/30' :
-                      incident.severity === 'high' ? 'bg-danger/10 text-danger border-danger/20' :
-                      'bg-accent/20 text-accent border-accent/30'
-                    )}>
-                      {incident.severity}
-                    </Badge>
-                  </div>
-                  <p className="text-xs text-text-muted mt-0.5">{incident.zone} · Reported by {incident.reportedBy}</p>
-                  {incident.description && (
-                    <p className="text-xs text-text-muted mt-1 line-clamp-2">{incident.description}</p>
-                  )}
-                </div>
-              </Card>
+      <div className="grid items-start gap-8 lg:grid-cols-[1fr_1fr]">
+        <section className="sheet">
+          <h2 className="flex justify-between border-b-2 border-ink px-5 py-3">Your checks, {formatDate(new Date())} <span>{done} of {CHECKS.length}</span></h2>
+          <ul>
+            {CHECKS.map(([id, label]) => (
+              <li key={id} className="border-b border-rule last:border-0">
+                <label className="flex min-h-14 cursor-pointer items-center gap-4 px-5 py-2 text-[17px] leading-5 hover:bg-ground has-[:checked]:text-muted">
+                  <input type="checkbox" disabled={!ticked} checked={ticked?.has(id) ?? false} onChange={(e) => { toggle(id, e.target.checked); if (e.target.checked) stamp(e.target) }} className="h-6 w-6 flex-none accent-proceed" />
+                  {label}
+                </label>
+              </li>
             ))}
-          </div>
-        </div>
-      )}
+          </ul>
+        </section>
 
-      <LogIncidentModal open={showLogIncident} onClose={() => setShowLogIncident(false)} />
+        <div>
+          <SafePost days={safe} />
+          <p className="mt-4 text-[17px]">
+            {plural(incidents.length, 'incident')} logged, {plural(nearMisses, 'near miss', 'near misses')}.
+            {uncertified > 0 && <> <Link to="/crew" className="link text-stop">{uncertified} in the crew without a certificate</Link></>}
+          </p>
+          {incidents.length > 0 && (
+            <section className="mt-7">
+              <h2 className="border-b-2 border-ink pb-2">Incidents</h2>
+              <ul>
+                {incidents.slice(0, 10).map((i) => (
+                  <li key={i.id} className="grid gap-x-6 gap-y-1 border-b border-rule py-3 lg:grid-cols-[1fr_auto]">
+                    <span className="text-[15px] text-muted lg:col-span-2">{i.occurredAt ? formatDate(i.occurredAt) : 'No date'}</span>
+                    <span>
+                      <span className="font-semibold">{humanize(incidentType(i.type))}</span>
+                      <span className="block leading-5">{i.description}</span>
+                      <span className="block text-[15px] text-muted">{[i.zone, projects.find((p) => p.id === i.projectId)?.name, `reported by ${i.reportedBy}`].filter(Boolean).join(', ')}</span>
+                    </span>
+                    <Status value={i.severity} className="lg:self-start" />
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+        </div>
+      </div>
+
+      {logging && <IncidentForm onClose={() => setLogging(false)} />}
+    </>
+  )
+}
+
+/** Days since the last incident, on a kilometre stone */
+function SafePost({ days }: { days: number | null }) {
+  return (
+    <div className="flex items-end gap-5 border-b-[3px] border-ink">
+      <p className="w-36 flex-none overflow-hidden rounded-t-[72px] border-2 border-b-0 border-ink bg-sheet text-center lg:w-44 lg:rounded-t-[88px]">
+        <span className="block h-12 bg-board lg:h-14" />
+        <span className="block border-t-2 border-ink pt-3 text-[64px] font-extrabold leading-[56px] lg:text-[88px] lg:leading-[76px]">{days ?? '0'}</span>
+        <span className="block pb-2 text-[15px] font-semibold">{days === null ? 'incidents' : days === 1 ? 'day' : 'days'}</span>
+      </p>
+      <p className="pb-4 text-xl font-semibold leading-6">
+        {days === null ? 'No incident has ever been logged' : days === 0 ? 'An incident was logged today' : 'since the last incident'}
+      </p>
     </div>
   )
 }

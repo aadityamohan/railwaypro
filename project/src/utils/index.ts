@@ -1,8 +1,9 @@
-import type { ProjectStatus, TaskStatus, TaskPriority, WorkerStatus, EquipmentStatus, InventoryStatus } from '@/types'
-
 export function cn(...classes: (string | undefined | null | false)[]): string {
   return classes.filter(Boolean).join(' ')
 }
+
+/** For the few movements that CSS cannot start by itself */
+export const motionOk = () => matchMedia('(prefers-reduced-motion: no-preference)').matches
 
 export function formatDate(date: string | Date): string {
   if (!date) return '—'
@@ -16,87 +17,76 @@ export function formatDateShort(date: string | Date): string {
   return d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short' })
 }
 
+/** YYYY-MM-DD on this device. toISOString() gives the UTC day, which is yesterday in India until 05:30. */
+export function localDate(date: Date | string = new Date()): string {
+  if (!date) return ''
+  const d = new Date(date)
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+}
+
+/** Whole days from today to the date; negative once it has passed. */
+export function daysUntil(date: string): number {
+  return Math.round((Date.parse(localDate(date)) - Date.parse(localDate())) / 86_400_000)
+}
+
 export function formatCurrency(cr: number): string {
-  if (cr >= 100) return `₹${(cr / 100).toFixed(1)}K Cr`
-  return `₹${cr.toFixed(1)} Cr`
+  return `₹${cr.toLocaleString('en-IN', { maximumFractionDigits: 1 })} Cr`
 }
 
-export function projectStatusColor(status: ProjectStatus): string {
-  const map: Record<ProjectStatus, string> = {
-    on_track: 'bg-success/20 text-success border border-success/30',
-    at_risk: 'bg-accent/20 text-accent border border-accent/30',
-    delayed: 'bg-danger/20 text-danger border border-danger/30',
-    completed: 'bg-info/20 text-info border border-info/30',
-  }
-  return map[status]
+/** 1234567 -> ₹12,34,567 */
+export function rupees(n: number): string {
+  return `₹${Math.round(n).toLocaleString('en-IN')}`
 }
 
-export function projectStatusLabel(status: ProjectStatus): string {
-  const map: Record<ProjectStatus, string> = {
-    on_track: 'On Track',
-    at_risk: 'At Risk',
-    delayed: 'Delayed',
-    completed: 'Completed',
-  }
-  return map[status]
+/** 'near_miss' or 'Near Miss' -> 'Near miss' */
+export function humanize(key = ''): string {
+  const s = key.replace(/_/g, ' ')
+  return s.charAt(0).toUpperCase() + s.slice(1)
 }
 
-export function taskStatusColor(status: TaskStatus): string {
-  const map: Record<TaskStatus, string> = {
-    todo: 'bg-text-muted/20 text-text-muted border border-text-muted/30',
-    in_progress: 'bg-info/20 text-info border border-info/30',
-    done: 'bg-success/20 text-success border border-success/30',
-    blocked: 'bg-danger/20 text-danger border border-danger/30',
-  }
-  return map[status]
+export type Aspect = 'stop' | 'caution' | 'proceed' | 'off'
+
+/** Every status in the app, shown as the signal a driver would see. */
+export const STATUS: Record<string, [label: string, aspect: Aspect]> = {
+  on_track: ['On track', 'proceed'],
+  at_risk: ['At risk', 'caution'],
+  delayed: ['Delayed', 'stop'],
+  completed: ['Completed', 'off'],
+
+  todo: ['To do', 'off'],
+  in_progress: ['In progress', 'proceed'],
+  blocked: ['Blocked', 'stop'],
+  done: ['Done', 'off'],
+
+  active: ['On site', 'proceed'],
+  on_break: ['On break', 'caution'],
+  absent: ['Absent', 'stop'],
+
+  operational: ['Working', 'proceed'],
+  service_due: ['Service due', 'caution'],
+  service_overdue: ['Service overdue', 'stop'],
+  in_repair: ['In repair', 'stop'],
+
+  ok: ['In stock', 'proceed'],
+  reorder_soon: ['Reorder soon', 'caution'],
+  low_stock: ['Low stock', 'stop'],
+
+  pending: ['Nothing paid', 'stop'],
+  partial: ['Part paid', 'caution'],
+  paid: ['Paid', 'proceed'],
+  overpaid: ['Overpaid', 'caution'],
+
+  low: ['Low', 'off'],
+  medium: ['Medium', 'caution'],
+  high: ['High', 'stop'],
+  critical: ['Critical', 'stop'],
 }
 
-export function taskStatusLabel(status: TaskStatus): string {
-  const map: Record<TaskStatus, string> = {
-    todo: 'To Do',
-    in_progress: 'In Progress',
-    done: 'Done',
-    blocked: 'Blocked',
-  }
-  return map[status]
-}
+/** [value, label] pairs for a Select */
+export const statusOptions = (...keys: string[]) => keys.map((k): [string, string] => [k, STATUS[k][0]])
 
-export function priorityColor(priority: TaskPriority): string {
-  const map: Record<TaskPriority, string> = {
-    low: 'bg-text-muted/20 text-text-muted border border-text-muted/30',
-    medium: 'bg-info/20 text-info border border-info/30',
-    high: 'bg-accent/20 text-accent border border-accent/30',
-    urgent: 'bg-danger/20 text-danger border border-danger/30',
-  }
-  return map[priority]
-}
-
-export function workerStatusColor(status: WorkerStatus): string {
-  const map: Record<WorkerStatus, string> = {
-    active: 'bg-success',
-    on_break: 'bg-accent',
-    absent: 'bg-danger',
-  }
-  return map[status]
-}
-
-export function equipmentStatusColor(status: EquipmentStatus): string {
-  const map: Record<EquipmentStatus, string> = {
-    operational: 'bg-success/20 text-success border border-success/30',
-    in_repair: 'bg-danger/20 text-danger border border-danger/30',
-    service_due: 'bg-accent/20 text-accent border border-accent/30',
-  }
-  return map[status]
-}
-
-export function inventoryStatusColor(status: InventoryStatus): string {
-  const map: Record<InventoryStatus, string> = {
-    ok: 'bg-success/20 text-success border border-success/30',
-    reorder_soon: 'bg-accent/20 text-accent border border-accent/30',
-    low_stock: 'bg-danger/20 text-danger border border-danger/30',
-  }
-  return map[status]
-}
+export const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString('en-IN')} ${n === 1 ? one : many}`
 
 export function getInitials(name: string): string {
   return name.split(' ').map(n => n[0]).join('').toUpperCase().slice(0, 2)

@@ -14,7 +14,6 @@ import { SafetyPage } from '@/pages/Safety'
 import { SettingsPage } from '@/pages/Settings'
 import { PaymentsPage } from '@/pages/Payments'
 import { CompanySetupPage } from '@/pages/CompanySetup'
-import { Train } from 'lucide-react'
 
 function RequireAuth({ children }: { children: React.ReactNode }) {
   const currentUser = useCurrentUser()
@@ -22,17 +21,7 @@ function RequireAuth({ children }: { children: React.ReactNode }) {
 
   if (authLoading) {
     return (
-      <div className="min-h-screen bg-bg flex flex-col items-center justify-center gap-4">
-        <div className="w-16 h-16 bg-accent/20 rounded-2xl flex items-center justify-center border border-accent/30 animate-pulse">
-          <Train size={28} className="text-accent" />
-        </div>
-        <div className="flex gap-1">
-          {[0, 1, 2].map((i) => (
-            <div key={i} className="w-2 h-2 bg-accent/60 rounded-full animate-bounce" style={{ animationDelay: `${i * 0.15}s` }} />
-          ))}
-        </div>
-        <p className="text-text-muted text-sm font-mono">LOADING RAILBUILD PRO...</p>
-      </div>
+      <p role="status" className="grid min-h-dvh place-items-center text-muted">Opening RailBuild Pro…</p>
     )
   }
 

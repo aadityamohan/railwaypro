@@ -21,10 +21,9 @@ export default defineConfig({
         name: 'RailBuild Pro',
         short_name: 'RailBuild',
         description: 'Railway Construction Site Management — track projects, crew, equipment & safety in real time.',
-        theme_color: '#0a0e17',
-        background_color: '#0a0e17',
+        theme_color: '#FFD100',
+        background_color: '#E9EDEC',
         display: 'standalone',
-        orientation: 'portrait-primary',
         scope: '/',
         start_url: '/',
         lang: 'en',
@@ -64,7 +63,7 @@ export default defineConfig({
           {
             name: 'Tasks',
             short_name: 'Tasks',
-            description: 'View kanban board',
+            description: 'See and update tasks',
             url: '/tasks',
             icons: [{ src: '/pwa-192x192.png', sizes: '192x192' }],
           },
@@ -84,36 +83,11 @@ export default defineConfig({
         clientsClaim: true,
         runtimeCaching: [
           {
-            urlPattern: /^https:\/\/firestore\.googleapis\.com\/.*/i,
-            handler: 'NetworkFirst',
-            options: {
-              cacheName: 'firestore-cache',
-              expiration: { maxEntries: 200, maxAgeSeconds: 86400 },
-              networkTimeoutSeconds: 10,
-            },
-          },
-          {
-            urlPattern: /^https:\/\/storage\.googleapis\.com\/.*/i,
+            urlPattern: /^https:\/\/firebasestorage\.googleapis\.com\/.*/i,
             handler: 'CacheFirst',
             options: {
               cacheName: 'firebase-storage-cache',
               expiration: { maxEntries: 100, maxAgeSeconds: 604800 },
-            },
-          },
-          {
-            urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
-            handler: 'CacheFirst',
-            options: {
-              cacheName: 'google-fonts-cache',
-              expiration: { maxEntries: 10, maxAgeSeconds: 31536000 },
-            },
-          },
-          {
-            urlPattern: /^https:\/\/fonts\.gstatic\.com\/.*/i,
-            handler: 'CacheFirst',
-            options: {
-              cacheName: 'gstatic-fonts-cache',
-              expiration: { maxEntries: 20, maxAgeSeconds: 31536000 },
             },
           },
         ],

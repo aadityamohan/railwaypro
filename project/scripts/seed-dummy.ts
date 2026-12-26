@@ -27,15 +27,16 @@ import { existsSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 
 const KEY_PATH = resolve(process.cwd(), 'serviceAccountKey.json')
-if (!existsSync(KEY_PATH)) {
+const emulator = !!process.env.FIRESTORE_EMULATOR_HOST
+if (!emulator && !existsSync(KEY_PATH)) {
   console.error(`Service account key not found at: ${KEY_PATH}`)
   console.error('Download it from Firebase Console → Project Settings → Service Accounts.')
   process.exit(1)
 }
 
-const serviceAccount = JSON.parse(readFileSync(KEY_PATH, 'utf8'))
+const serviceAccount = emulator ? { project_id: 'railwaypro-17927' } : JSON.parse(readFileSync(KEY_PATH, 'utf8'))
 initializeApp({
-  credential: cert(serviceAccount),
+  ...(emulator ? {} : { credential: cert(serviceAccount) }),
   projectId: serviceAccount.project_id,
 })
 
@@ -182,15 +183,15 @@ async function main() {
   // 7. Inventory
   console.log('Seeding inventory:')
   const inventory = [
-    { name: 'Rail Fasteners (Type B)', category: 'track',      quantity: 1200,  unit: 'pcs',  reorderLevel: 2000, status: 'low_stock',    unitCostInr: 45 },
-    { name: 'Ballast Grade 3',         category: 'civil',      quantity: 840,   unit: 'MT',   reorderLevel: 1000, status: 'reorder_soon', unitCostInr: 1200 },
-    { name: 'Concrete Sleepers',       category: 'track',      quantity: 2450,  unit: 'nos',  reorderLevel: 500,  status: 'ok',           unitCostInr: 3200 },
-    { name: 'Steel Rail (UIC 60)',     category: 'track',      quantity: 18000, unit: 'kg',   reorderLevel: 5000, status: 'ok',           unitCostInr: 85 },
-    { name: 'Cement M40',              category: 'civil',      quantity: 320,   unit: 'bags', reorderLevel: 500,  status: 'low_stock',    unitCostInr: 420 },
-    { name: 'Signalling Cable',        category: 'electrical', quantity: 4200,  unit: 'm',    reorderLevel: 1000, status: 'ok',           unitCostInr: 180 },
-    { name: 'Welding Rods',            category: 'track',      quantity: 580,   unit: 'pcs',  reorderLevel: 200,  status: 'ok',           unitCostInr: 25 },
-    { name: 'Tie Plates',              category: 'track',      quantity: 95,    unit: 'nos',  reorderLevel: 300,  status: 'low_stock',    unitCostInr: 650 },
-    { name: 'OHE Insulators',          category: 'electrical', quantity: 240,   unit: 'pcs',  reorderLevel: 100,  status: 'ok',           unitCostInr: 950 },
+    { name: 'Rail Fasteners (Type B)', category: 'track',      quantity: 1200,  unit: 'pcs',  reorderLevel: 2000, status: 'low_stock',    pricePerUnit: 45 },
+    { name: 'Ballast Grade 3',         category: 'civil',      quantity: 840,   unit: 'MT',   reorderLevel: 1000, status: 'reorder_soon', pricePerUnit: 1200 },
+    { name: 'Concrete Sleepers',       category: 'track',      quantity: 2450,  unit: 'nos',  reorderLevel: 500,  status: 'ok',           pricePerUnit: 3200 },
+    { name: 'Steel Rail (UIC 60)',     category: 'track',      quantity: 18000, unit: 'kg',   reorderLevel: 5000, status: 'ok',           pricePerUnit: 85 },
+    { name: 'Cement M40',              category: 'civil',      quantity: 320,   unit: 'bags', reorderLevel: 500,  status: 'low_stock',    pricePerUnit: 420 },
+    { name: 'Signalling Cable',        category: 'electrical', quantity: 4200,  unit: 'm',    reorderLevel: 1000, status: 'ok',           pricePerUnit: 180 },
+    { name: 'Welding Rods',            category: 'track',      quantity: 580,   unit: 'pcs',  reorderLevel: 200,  status: 'ok',           pricePerUnit: 25 },
+    { name: 'Tie Plates',              category: 'track',      quantity: 95,    unit: 'nos',  reorderLevel: 300,  status: 'low_stock',    pricePerUnit: 650 },
+    { name: 'OHE Insulators',          category: 'electrical', quantity: 240,   unit: 'pcs',  reorderLevel: 100,  status: 'ok',           pricePerUnit: 950 },
   ]
   for (const i of inventory) {
     await colRef('inventory').add({ ...i, createdAt: ts(), lastUpdated: ts() })
@@ -221,10 +222,10 @@ async function main() {
   // 9. Incidents
   console.log('Seeding incidents:')
   const incidents = [
-    { type: 'Minor Injury',         severity: 'low',      zone: 'Zone 3', projectId: projIds[0], description: 'Worker scraped hand on rebar — first aid administered',     reportedBy: adminUser.name, occurredAt: daysFromNow(-3) },
-    { type: 'Equipment Damage',     severity: 'medium',   zone: 'Zone 7', projectId: projIds[1], description: 'Crane hydraulic line leaked oil — service initiated',       reportedBy: adminUser.name, occurredAt: daysFromNow(-1) },
-    { type: 'Near Miss',            severity: 'high',     zone: 'Zone 1', projectId: projIds[2], description: 'Loose excavator bucket nearly fell on staging area',        reportedBy: adminUser.name, occurredAt: daysFromNow(-7) },
-    { type: 'Track Defect',         severity: 'medium',   zone: 'Zone 2', projectId: projIds[3], description: 'Rail head wear above limit at km 14.2 — replacement queued', reportedBy: adminUser.name, occurredAt: daysFromNow(-10) },
+    { type: 'injury',         severity: 'low',      zone: 'Zone 3', projectId: projIds[0], description: 'Worker scraped hand on rebar — first aid administered',     reportedBy: adminUser.name, occurredAt: daysFromNow(-3) },
+    { type: 'equipment_damage',     severity: 'medium',   zone: 'Zone 7', projectId: projIds[1], description: 'Crane hydraulic line leaked oil — service initiated',       reportedBy: adminUser.name, occurredAt: daysFromNow(-1) },
+    { type: 'near_miss',            severity: 'high',     zone: 'Zone 1', projectId: projIds[2], description: 'Loose excavator bucket nearly fell on staging area',        reportedBy: adminUser.name, occurredAt: daysFromNow(-7) },
+    { type: 'other',         severity: 'medium',   zone: 'Zone 2', projectId: projIds[3], description: 'Rail head wear above limit at km 14.2 — replacement queued', reportedBy: adminUser.name, occurredAt: daysFromNow(-10) },
   ]
   for (const i of incidents) {
     await colRef('incidents').add({ ...i, createdAt: ts() })

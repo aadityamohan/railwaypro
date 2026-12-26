@@ -1,191 +1,141 @@
-import { useState } from 'react'
-import { Plus, CheckCircle, Calendar, User, Pencil } from 'lucide-react'
+import { useLayoutEffect, useRef, useState } from 'react'
+import { Pencil, Plus } from 'lucide-react'
 import { toast } from 'react-hot-toast'
-import { useTasks, useCurrentUser } from '@/store'
-import { Badge } from '@/components/ui/Badge'
+import { useCan, useCurrentUser, useProjects, useTasks } from '@/store'
 import { Button } from '@/components/ui/Button'
-import { BottomSheet } from '@/components/ui/Modal'
-import { AddTaskModal } from '@/components/modals/AddTask'
-import { updateTask } from '@/lib/firestore'
-import { taskStatusColor, taskStatusLabel, priorityColor, formatDate, cn } from '@/utils'
+import { Dialog } from '@/components/ui/Dialog'
+import { Segmented, Select } from '@/components/ui/Input'
+import { DeleteButton, PageBar, useOpenItem } from '@/components/ui/Page'
+import { TaskForm } from '@/components/modals/TaskForm'
+import { deleteTask, updateTask } from '@/lib/firestore'
+import { cn, daysUntil, formatDate, formatDateShort, humanize, motionOk, plural, STATUS } from '@/utils'
 import type { Task, TaskStatus } from '@/types'
 
-const COLUMNS: { id: TaskStatus; label: string }[] = [
-  { id: 'todo', label: 'To Do' },
-  { id: 'in_progress', label: 'In Progress' },
-  { id: 'done', label: 'Done' },
-  { id: 'blocked', label: 'Blocked' },
-]
+const COLUMNS: TaskStatus[] = ['todo', 'in_progress', 'blocked', 'done']
+
+const isLate = (t: Task) => t.status !== 'done' && !!t.dueDate && daysUntil(t.dueDate) < 0
 
 export function TasksPage() {
   const tasks = useTasks()
-  const currentUser = useCurrentUser()
-  const [showAdd, setShowAdd] = useState(false)
-  const [editTask, setEditTask] = useState<Task | undefined>(undefined)
-  const [selectedTask, setSelectedTask] = useState<Task | null>(null)
-  const [completing, setCompleting] = useState(false)
+  const projects = useProjects()
+  const user = useCurrentUser()!
+  const can = useCan()
+  const { item, open, close } = useOpenItem(tasks)
+  const [form, setForm] = useState<{ existing?: Task } | null>(null)
+  const [column, setColumn] = useState<TaskStatus>('todo') // one at a time on a phone
+  const [project, setProject] = useState('')
+  const [person, setPerson] = useState('')
+  const [onlyLate, setOnlyLate] = useState(false)
 
-  const isAdmin = currentUser?.role === 'admin'
-  const canAdd = !!currentUser
+  const late = tasks.filter(isLate).length
+  const people = [...new Set(tasks.map((t) => t.assigneeName).filter(Boolean))].sort()
+  const shown = tasks
+    .filter((t) => (!project || t.projectId === project) && (!person || t.assigneeName === person) && (!onlyLate || isLate(t)))
+    .sort((a, b) => (a.dueDate || '9').localeCompare(b.dueDate || '9'))
+  const inColumn = (c: TaskStatus) => shown.filter((t) => t.status === c)
 
-  async function markComplete(task: Task) {
-    if (!currentUser) return
-    setCompleting(true)
+  // The panel covers the board, so a moved card runs to its new column when the panel closes
+  const moved = useRef<{ id: string; from: DOMRect } | null>(null)
+  const openId = item?.id
+  useLayoutEffect(() => {
+    if (openId || !moved.current) return
+    const { id, from } = moved.current
+    moved.current = null
+    const card = document.getElementById(`task-${id}`)
+    const to = card?.getBoundingClientRect()
+    if (!card || !to?.width || !from.width) return // its column is not on screen, as on a phone
+    card.querySelector('button')?.focus({ preventScroll: true }) // the button that opened the panel went with the old card
+    if (!motionOk()) return
+    card.animate(
+      [{ transform: `translate(${from.x - to.x}px, ${from.y - to.y}px)`, zIndex: 1 }, { transform: 'none', zIndex: 1 }],
+      { duration: 260, easing: 'cubic-bezier(.4,0,.2,1)' }
+    )
+  }, [openId])
+
+  async function move(task: Task, status: TaskStatus) {
+    const card = document.getElementById(`task-${task.id}`)
+    if (card && moved.current?.id !== task.id) moved.current = { id: task.id, from: card.getBoundingClientRect() }
     try {
-      await updateTask(task.id, { status: 'done' }, currentUser)
-      toast.success('Task marked complete')
-      setSelectedTask(null)
+      await updateTask(task.id, { status }, user)
+      toast.success(`Moved to ${STATUS[status][0].toLowerCase()}`)
     } catch {
-      toast.error('Failed to update task')
-    } finally {
-      setCompleting(false)
+      toast.error('Could not move the task. Try again.')
     }
   }
 
-  function handleEdit(task: Task) {
-    setSelectedTask(null)
-    setEditTask(task)
-    setShowAdd(true)
-  }
-
   return (
-    <div className="py-5 flex flex-col gap-5 animate-fade-up">
-      {/* Header */}
-      <div className="flex items-center justify-between px-4">
-        <div>
-          <h1 className="text-lg font-bold text-text-primary">Tasks</h1>
-          <p className="text-xs text-text-muted">{tasks.length} total tasks</p>
-        </div>
-        {canAdd && (
-          <Button size="sm" icon={<Plus size={14} />} onClick={() => { setEditTask(undefined); setShowAdd(true) }}>
-            Add Task
-          </Button>
-        )}
+    <>
+      <PageBar facts={<>{plural(tasks.filter((t) => t.status !== 'done').length, 'task')} open.{late > 0 && <span className="font-semibold text-stop"> {late} overdue.</span>}</>}>
+        <Button icon={<Plus size={18} />} onClick={() => setForm({})}>New task</Button>
+      </PageBar>
+
+      <div className="mb-5 grid grid-cols-2 gap-3 lg:flex lg:items-center">
+        <Select label="Project" hideLabel value={project} onChange={(e) => setProject(e.target.value)} options={[['', 'All projects'], ...projects.map((p): [string, string] => [p.id, p.name])]} />
+        <Select label="Person" hideLabel value={person} onChange={(e) => setPerson(e.target.value)} options={[['', 'Everyone'], ...people]} />
+        <label className="flex min-h-11 cursor-pointer items-center gap-2.5 font-semibold">
+          <input type="checkbox" checked={onlyLate} onChange={(e) => setOnlyLate(e.target.checked)} className="h-5 w-5 accent-ink" />
+          Overdue only
+        </label>
       </div>
 
-      {/* Kanban */}
-      <div className="flex gap-4 overflow-x-auto px-4 pb-2 no-scrollbar">
-        {COLUMNS.map((col) => {
-          const colTasks = tasks.filter((t) => t.status === col.id)
-          return (
-            <div key={col.id} className="flex-shrink-0 w-72 flex flex-col gap-3">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-text-muted uppercase tracking-widest">
-                  {col.label}
-                </span>
-                <Badge className={taskStatusColor(col.id)}>{colTasks.length}</Badge>
-              </div>
-
-              <div className="flex flex-col gap-3">
-                {colTasks.length === 0 && (
-                  <div className="border-2 border-dashed border-surface-2 rounded-2xl h-20 flex items-center justify-center">
-                    <span className="text-xs text-text-muted/50">Empty</span>
-                  </div>
-                )}
-                {colTasks.map((task) => (
-                  <div
-                    key={task.id}
-                    onClick={() => setSelectedTask(task)}
-                    className="bg-surface rounded-2xl p-4 flex flex-col gap-3 cursor-pointer hover:bg-surface-2 active:scale-[0.98] transition-all"
-                  >
-                    <p className="text-sm font-medium text-text-primary leading-snug">{task.title}</p>
-                    <p className="text-xs text-text-muted">{task.projectName}</p>
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <Badge className={priorityColor(task.priority)}>{task.priority}</Badge>
-                      {task.category && (
-                        <Badge className="bg-surface-2 text-text-muted border border-surface-2 text-[10px]">
-                          {task.category}
-                        </Badge>
-                      )}
-                    </div>
-                    <div className="flex items-center justify-between text-xs text-text-muted">
-                      <span className="flex items-center gap-1">
-                        <User size={11} />
-                        {task.assigneeName || 'Unassigned'}
-                      </span>
-                      {task.dueDate && (
-                        <span className="flex items-center gap-1">
-                          <Calendar size={11} />
-                          {formatDate(task.dueDate)}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )
-        })}
-      </div>
-
-      {/* Task Detail Sheet */}
-      <BottomSheet
-        open={!!selectedTask}
-        onClose={() => setSelectedTask(null)}
-        title="Task Details"
-      >
-        {selectedTask && (
-          <div className="flex flex-col gap-4">
-            <div className="flex items-start justify-between gap-2">
-              <h2 className="text-base font-bold text-text-primary flex-1">{selectedTask.title}</h2>
-              {isAdmin && (
-                <Button size="sm" variant="secondary" icon={<Pencil size={13} />} onClick={() => handleEdit(selectedTask)}>
-                  Edit
-                </Button>
-              )}
-            </div>
-
-            <div className="flex gap-2 flex-wrap">
-              <Badge className={taskStatusColor(selectedTask.status)}>{taskStatusLabel(selectedTask.status)}</Badge>
-              <Badge className={priorityColor(selectedTask.priority)}>{selectedTask.priority} priority</Badge>
-            </div>
-
-            <div className="bg-surface-2 rounded-xl p-4 grid grid-cols-2 gap-3 text-sm">
-              <div>
-                <p className="text-xs text-text-muted mb-1">Project</p>
-                <p className="text-text-primary">{selectedTask.projectName || '—'}</p>
-              </div>
-              <div>
-                <p className="text-xs text-text-muted mb-1">Assignee</p>
-                <p className="text-text-primary">{selectedTask.assigneeName || 'Unassigned'}</p>
-              </div>
-              <div>
-                <p className="text-xs text-text-muted mb-1">Category</p>
-                <p className="text-text-primary capitalize">{selectedTask.category || '—'}</p>
-              </div>
-              <div>
-                <p className="text-xs text-text-muted mb-1">Due Date</p>
-                <p className="text-text-primary">{selectedTask.dueDate ? formatDate(selectedTask.dueDate) : '—'}</p>
-              </div>
-            </div>
-
-            {selectedTask.notes && (
-              <div className="bg-surface-2 rounded-xl p-4">
-                <p className="text-xs text-text-muted mb-1">Notes</p>
-                <p className="text-sm text-text-primary">{selectedTask.notes}</p>
-              </div>
-            )}
-
-            {selectedTask.status !== 'done' && (
-              <Button
-                variant="success"
-                fullWidth
-                icon={<CheckCircle size={16} />}
-                loading={completing}
-                onClick={() => markComplete(selectedTask)}
-              >
-                Mark as Complete
-              </Button>
-            )}
-          </div>
-        )}
-      </BottomSheet>
-
-      <AddTaskModal
-        open={showAdd}
-        onClose={() => { setShowAdd(false); setEditTask(undefined) }}
-        existing={editTask}
+      <Segmented
+        label="Column"
+        className="mb-4 !grid grid-cols-4 lg:!hidden [&>label]:min-h-14 [&>label]:flex-col [&>label]:justify-center [&>label]:gap-0 [&>label]:px-1 [&>label]:text-center [&>label]:text-sm [&>label]:leading-4"
+        value={column}
+        onChange={setColumn}
+        options={COLUMNS.map((c) => [c, <><b className="text-lg leading-5">{inColumn(c).length}</b>{STATUS[c][0]}</>])}
       />
-    </div>
+
+      <div className="grid gap-5 lg:grid-cols-4">
+        {COLUMNS.map((c) => (
+          <section key={c} className={cn('lg:block', c !== column && 'hidden')}>
+            <h2 className="mb-3 hidden justify-between border-b-2 border-ink pb-2 lg:flex">{STATUS[c][0]} <span>{inColumn(c).length}</span></h2>
+            {inColumn(c).length === 0 && <p className="py-6 text-muted">Nothing {c === 'blocked' ? 'is blocked' : 'here'}.</p>}
+            <ul className="flex flex-col gap-2.5">
+              {inColumn(c).map((t) => (
+                <li key={t.id} id={`task-${t.id}`} className="sheet relative px-4 pb-3 pt-3.5 hover:border-ink">
+                  <button onClick={() => open(t.id)} className="text-left text-[17px] font-semibold leading-5 after:absolute after:inset-0">{t.title}</button>
+                  <p className="text-[15px] leading-5 text-muted">{t.projectName}</p>
+                  <p className="mt-2.5 flex justify-between gap-2 border-t border-rule pt-2 text-[15px] leading-5">
+                    <span>{t.assigneeName || 'Unassigned'}</span>
+                    {isLate(t)
+                      ? <span className="font-semibold text-stop">{plural(-daysUntil(t.dueDate), 'day')} overdue</span>
+                      : t.dueDate && <span className="text-muted">{formatDateShort(t.dueDate)}</span>}
+                  </p>
+                  {t.priority === 'urgent' && t.status !== 'done' && <p className="text-[15px] font-semibold leading-5 text-caution">Urgent</p>}
+                </li>
+              ))}
+            </ul>
+          </section>
+        ))}
+      </div>
+
+      {item && !form && (
+        <Dialog title={item.title} placement="side" onClose={close}>
+          <Segmented
+            label="Move this task to"
+            className="!grid grid-cols-2 [&>label]:min-h-14 [&>label]:justify-center"
+            value={item.status}
+            onChange={(status) => move(item, status)}
+            options={COLUMNS.map((c) => [c, STATUS[c][0]])}
+          />
+          <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 border-t border-rule pt-4 [&>dd]:text-right [&>dt]:text-muted">
+            <dt>Project</dt><dd>{item.projectName || 'None'}</dd>
+            <dt>Who</dt><dd>{item.assigneeName || 'Unassigned'}</dd>
+            <dt>Due</dt>
+            <dd>
+              {item.dueDate ? formatDate(item.dueDate) : 'No date'}
+              {isLate(item) && <span className="block font-semibold text-stop">{plural(-daysUntil(item.dueDate), 'day')} overdue</span>}
+            </dd>
+            <dt>Priority</dt><dd>{humanize(item.priority)}</dd>
+            <dt>Kind of work</dt><dd>{humanize(item.category) || 'General'}</dd>
+          </dl>
+          {item.notes && <p className="whitespace-pre-line border-t border-rule pt-4">{item.notes}</p>}
+          {can.edit && <Button variant="secondary" icon={<Pencil size={16} />} onClick={() => setForm({ existing: item })}>Edit task</Button>}
+          {can.remove && <DeleteButton name="this task" onDelete={() => deleteTask(item.id, user)} />}
+        </Dialog>
+      )}
+      {form && <TaskForm existing={form.existing} onClose={() => setForm(null)} />}
+    </>
   )
 }

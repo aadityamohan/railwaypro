@@ -1,120 +1,102 @@
 import { useState } from 'react'
-import { Plus, Wrench, Zap } from 'lucide-react'
-import { useEquipment, useCurrentUser } from '@/store'
-import { Card } from '@/components/ui/Card'
-import { KpiCard } from '@/components/ui/KpiCard'
-import { Badge } from '@/components/ui/Badge'
+import { Plus } from 'lucide-react'
+import { useCan, useCurrentUser, useEquipment } from '@/store'
 import { Button } from '@/components/ui/Button'
-import { ProgressBar } from '@/components/ui/ProgressBar'
-import { AddEquipmentModal } from '@/components/modals/AddEquipment'
-import { equipmentStatusColor, formatDate, cn } from '@/utils'
+import { Dialog } from '@/components/ui/Dialog'
+import { Input } from '@/components/ui/Input'
+import { Empty, PageBar, useOpenItem } from '@/components/ui/Page'
+import { Status } from '@/components/ui/Status'
+import { EquipmentForm } from '@/components/modals/EquipmentForm'
+import { updateEquipment } from '@/lib/firestore'
+import { cn, daysUntil, formatDate, humanize, localDate, plural } from '@/utils'
+import type { Equipment } from '@/types'
 
-const MAX_HOURS = 16
-
-const equipmentTypeIcon: Record<string, string> = {
-  'Track Layer': '🚂',
-  'Excavator': '🏗️',
-  'Crane': '🏗️',
-  'Concrete Mixer': '🔄',
-  'Tamping Machine': '⚙️',
-  'Rail Grinder': '⚙️',
-  'Generator': '⚡',
-  'Other': '🔧',
-}
+const overdue = (e: Equipment) => (e.nextServiceDate && e.status !== 'in_repair' ? Math.max(0, -daysUntil(e.nextServiceDate)) : 0)
 
 export function EquipmentPage() {
   const equipment = useEquipment()
-  const currentUser = useCurrentUser()
-  const [showAdd, setShowAdd] = useState(false)
+  const can = useCan()
+  const { item, open, close } = useOpenItem(equipment)
+  const [adding, setAdding] = useState(false)
+  const [servicing, setServicing] = useState<Equipment | null>(null)
 
-  const operational = equipment.filter((e) => e.status === 'operational').length
-  const inRepair = equipment.filter((e) => e.status === 'in_repair').length
-  const serviceDue = equipment.filter((e) => e.status === 'service_due').length
-  const totalHours = equipment.reduce((a, e) => a + (e.hoursToday ?? 0), 0)
-  const maxPossibleHours = equipment.length * MAX_HOURS
-  const utilisationPct = maxPossibleHours ? Math.round((totalHours / maxPossibleHours) * 100) : 0
-
-  const canAdd = currentUser?.role === 'admin' || currentUser?.role === 'manager'
+  const late = equipment.filter(overdue).length
+  const count = (status: string) => equipment.filter((e) => e.status === status).length
+  // what needs a mechanic first
+  const sorted = [...equipment].sort((a, b) => overdue(b) - overdue(a) || (a.nextServiceDate || '9').localeCompare(b.nextServiceDate || '9'))
 
   return (
-    <div className="px-4 py-5 flex flex-col gap-5 animate-fade-up">
-      {/* Header */}
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-lg font-bold text-text-primary">Equipment</h1>
-          <p className="text-xs text-text-muted">{equipment.length} total units</p>
-        </div>
-        {canAdd && (
-          <Button size="sm" icon={<Plus size={14} />} onClick={() => setShowAdd(true)}>
-            Add
-          </Button>
-        )}
-      </div>
+    <>
+      <PageBar facts={<>
+        {count('operational')} of {plural(equipment.length, 'machine')} working, {count('in_repair')} in repair.
+        {late > 0 && <span className="font-semibold text-stop"> {plural(late, 'service')} overdue.</span>}
+      </>}>
+        {can.edit && <Button icon={<Plus size={18} />} onClick={() => setAdding(true)}>Add equipment</Button>}
+      </PageBar>
 
-      {/* KPI grid */}
-      <div className="grid grid-cols-2 gap-3">
-        <KpiCard label="Operational" value={operational} color="success" icon={<Zap size={14} />} />
-        <KpiCard label="In Repair" value={inRepair} color={inRepair > 0 ? 'danger' : 'default'} icon={<Wrench size={14} />} />
-        <KpiCard label="Service Due" value={serviceDue} color={serviceDue > 0 ? 'accent' : 'default'} />
-        <KpiCard label="Utilisation" value={`${utilisationPct}%`} color="info" />
-      </div>
-
-      {/* Equipment List */}
-      <div>
-        <h2 className="text-xs font-semibold text-text-muted uppercase tracking-widest mb-3">All Equipment</h2>
-        <div className="flex flex-col gap-3">
-          {equipment.length === 0 && (
-            <Card className="text-center text-text-muted text-sm py-8">No equipment added yet</Card>
-          )}
-          {equipment.map((eq) => {
-            const utilPct = Math.round((eq.hoursToday / MAX_HOURS) * 100)
-            return (
-              <Card key={eq.id} className="flex flex-col gap-3">
-                {/* Vehicle image banner */}
-                {eq.imageUrl && (
-                  <div className="w-full h-36 rounded-xl overflow-hidden -mt-1 border border-surface-2">
-                    <img src={eq.imageUrl} alt={eq.name} className="w-full h-full object-cover" />
-                  </div>
-                )}
-
-                <div className="flex items-center gap-3">
-                  {!eq.imageUrl && (
-                    <div className="w-10 h-10 bg-surface-2 rounded-xl flex items-center justify-center text-lg flex-shrink-0">
-                      {equipmentTypeIcon[eq.type] ?? '🔧'}
-                    </div>
+      {equipment.length === 0 ? <Empty>No equipment yet.</Empty> : (
+        <div className="sheet">
+          <table className="data">
+            <thead><tr><th>Machine</th><th>Status</th><th className="num">Hours today</th><th>Last service</th><th>Next service</th>{can.edit && <th><span className="sr-only">Actions</span></th>}</tr></thead>
+            <tbody>
+              {sorted.map((e) => (
+                <tr key={e.id} className={cn(can.edit && 'hover:bg-[#F6F8F7]')}>
+                  <td>
+                    <span className="flex items-center gap-3">
+                      {e.imageUrl && <img src={e.imageUrl} alt="" className="h-12 w-16 flex-none rounded object-cover" />}
+                      <span>
+                        {can.edit
+                          ? <button onClick={() => open(e.id)} className="text-left font-semibold after:absolute after:inset-0">{e.name}</button>
+                          : <span className="font-semibold">{e.name}</span>}
+                        <span className="block text-[15px] leading-5 text-muted">{humanize(e.type)}, {e.zone}</span>
+                      </span>
+                    </span>
+                  </td>
+                  <td><Status value={overdue(e) ? 'service_overdue' : e.status} /></td>
+                  <td data-label="Hours today" className="num">{e.hoursToday ?? 0}</td>
+                  <td data-label="Last service">{formatDate(e.lastServiceDate)}</td>
+                  <td data-label="Next service">
+                    <span>
+                      {formatDate(e.nextServiceDate)}
+                      {overdue(e) > 0 && <span className="block text-[15px] font-semibold leading-5 text-stop">{plural(overdue(e), 'day')} overdue</span>}
+                    </span>
+                  </td>
+                  {can.edit && (
+                    <td className="max-lg:col-span-2 lg:text-right">
+                      <Button variant="secondary" className="relative z-10 max-lg:w-full" onClick={() => setServicing(e)}>Log service<span className="sr-only"> for {e.name}</span></Button>
+                    </td>
                   )}
-                  <div className="flex-1 min-w-0">
-                    <p className="text-sm font-semibold text-text-primary truncate">{eq.name}</p>
-                    <p className="text-xs text-text-muted">{eq.type} · {eq.zone}</p>
-                  </div>
-                  <Badge className={cn('flex-shrink-0', equipmentStatusColor(eq.status))}>
-                    {eq.status.replace(/_/g, ' ')}
-                  </Badge>
-                </div>
-
-                {/* Utilisation bar */}
-                <div>
-                  <div className="flex justify-between text-xs text-text-muted mb-1.5">
-                    <span>Utilisation today</span>
-                    <span className="font-mono text-text-primary">{eq.hoursToday}h / {MAX_HOURS}h</span>
-                  </div>
-                  <ProgressBar
-                    value={utilPct}
-                    color={utilPct > 90 ? 'danger' : utilPct > 70 ? 'accent' : 'success'}
-                  />
-                </div>
-
-                <div className="flex justify-between text-xs text-text-muted">
-                  <span>Last service: {eq.lastServiceDate ? formatDate(eq.lastServiceDate) : '—'}</span>
-                  <span>Next: {eq.nextServiceDate ? formatDate(eq.nextServiceDate) : '—'}</span>
-                </div>
-              </Card>
-            )
-          })}
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
-      </div>
+      )}
 
-      <AddEquipmentModal open={showAdd} onClose={() => setShowAdd(false)} />
-    </div>
+      {adding && <EquipmentForm onClose={() => setAdding(false)} />}
+      {can.edit && item && <EquipmentForm key={item.id} existing={item} onClose={close} />}
+      {servicing && <ServiceForm equipment={servicing} onClose={() => setServicing(null)} />}
+    </>
+  )
+}
+
+function ServiceForm({ equipment: e, onClose }: { equipment: Equipment; onClose: () => void }) {
+  const user = useCurrentUser()!
+  const [next, setNext] = useState(localDate(new Date(Date.now() + 90 * 86_400_000)))
+  return (
+    <Dialog
+      title={`${e.name} serviced today`}
+      onClose={onClose}
+      submit={{
+        label: 'Log service',
+        run: async () => {
+          await updateEquipment(e.id, { lastServiceDate: localDate(), nextServiceDate: next, status: 'operational' }, user)
+          return 'Service logged'
+        },
+      }}
+    >
+      <Input label="Next service" type="date" required min={localDate()} value={next} onChange={(ev) => setNext(ev.target.value)} hint="Set 90 days from today. Change it if the maker says otherwise." />
+      <p className="text-muted">The last service becomes {formatDate(new Date())} and the machine is marked as working.</p>
+    </Dialog>
   )
 }

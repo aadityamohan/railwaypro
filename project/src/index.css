@@ -1,3 +1,66 @@
+/* The files of @fontsource, but not its CSS: Anek leaves room above for Devanagari marks, which
+   sets English too high in a button. The overrides centre capital letters. */
+@font-face {
+  font-family: 'Anek Devanagari';
+  font-weight: 400;
+  font-display: swap;
+  src: url('@fontsource/anek-devanagari/files/anek-devanagari-latin-400-normal.woff2') format('woff2');
+  unicode-range: U+0-FF, U+131, U+152-153, U+2C6, U+2DA, U+2DC, U+2009, U+2013-2014, U+2018-201A, U+201C-201E, U+2022, U+2026, U+2039-203A, U+20AC, U+2212;
+  ascent-override: 97%;
+  descent-override: 33%;
+  line-gap-override: 0%;
+}
+@font-face {
+  font-family: 'Anek Devanagari';
+  font-weight: 400;
+  font-display: swap;
+  src: url('@fontsource/anek-devanagari/files/anek-devanagari-devanagari-400-normal.woff2') format('woff2');
+  unicode-range: U+900-97F, U+200C-200D, U+20B9, U+25CC;
+  ascent-override: 97%;
+  descent-override: 33%;
+  line-gap-override: 0%;
+}
+@font-face {
+  font-family: 'Anek Devanagari';
+  font-weight: 600;
+  font-display: swap;
+  src: url('@fontsource/anek-devanagari/files/anek-devanagari-latin-600-normal.woff2') format('woff2');
+  unicode-range: U+0-FF, U+131, U+152-153, U+2C6, U+2DA, U+2DC, U+2009, U+2013-2014, U+2018-201A, U+201C-201E, U+2022, U+2026, U+2039-203A, U+20AC, U+2212;
+  ascent-override: 97%;
+  descent-override: 33%;
+  line-gap-override: 0%;
+}
+@font-face {
+  font-family: 'Anek Devanagari';
+  font-weight: 600;
+  font-display: swap;
+  src: url('@fontsource/anek-devanagari/files/anek-devanagari-devanagari-600-normal.woff2') format('woff2');
+  unicode-range: U+900-97F, U+200C-200D, U+20B9, U+25CC;
+  ascent-override: 97%;
+  descent-override: 33%;
+  line-gap-override: 0%;
+}
+@font-face {
+  font-family: 'Anek Devanagari';
+  font-weight: 800;
+  font-display: swap;
+  src: url('@fontsource/anek-devanagari/files/anek-devanagari-latin-800-normal.woff2') format('woff2');
+  unicode-range: U+0-FF, U+131, U+152-153, U+2C6, U+2DA, U+2DC, U+2009, U+2013-2014, U+2018-201A, U+201C-201E, U+2022, U+2026, U+2039-203A, U+20AC, U+2212;
+  ascent-override: 97%;
+  descent-override: 33%;
+  line-gap-override: 0%;
+}
+@font-face {
+  font-family: 'Anek Devanagari';
+  font-weight: 800;
+  font-display: swap;
+  src: url('@fontsource/anek-devanagari/files/anek-devanagari-devanagari-800-normal.woff2') format('woff2');
+  unicode-range: U+900-97F, U+200C-200D, U+20B9, U+25CC;
+  ascent-override: 97%;
+  descent-override: 33%;
+  line-gap-override: 0%;
+}
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
@@ -5,57 +68,280 @@
 @layer base {
   * {
     -webkit-tap-highlight-color: transparent;
-    box-sizing: border-box;
   }
 
   html {
-    font-family: 'DM Sans', system-ui, sans-serif;
-    color-scheme: dark;
+    color-scheme: light;
+    /* a dialog owns the page while it is open */
+    &:has(dialog[open]) {
+      overflow: hidden;
+    }
   }
 
   body {
-    background-color: #0a0e17;
-    color: #eef2ff;
-    overscroll-behavior: none;
+    @apply bg-ground font-sans text-ink;
+    font-variant-numeric: tabular-nums;
     -webkit-font-smoothing: antialiased;
-    -moz-osx-font-smoothing: grayscale;
   }
 
-  ::-webkit-scrollbar {
-    width: 4px;
-    height: 4px;
+  :focus-visible {
+    outline: 3px solid theme('colors.ink');
+    outline-offset: 2px;
+    box-shadow: 0 0 0 2px theme('colors.board');
   }
 
-  ::-webkit-scrollbar-track {
-    background: transparent;
+  h2 {
+    @apply text-lg font-semibold leading-tight;
   }
 
-  ::-webkit-scrollbar-thumb {
-    background: #1e2840;
-    border-radius: 2px;
-  }
-
-  input[type='date'],
-  input[type='datetime-local'] {
-    color-scheme: dark;
+  dialog::backdrop {
+    background: rgb(21 25 27 / 0.55);
   }
 }
 
-@layer utilities {
-  .no-scrollbar {
-    -ms-overflow-style: none;
-    scrollbar-width: none;
+@layer components {
+  .sheet {
+    @apply rounded border border-rule bg-sheet;
   }
 
-  .no-scrollbar::-webkit-scrollbar {
-    display: none;
+  .field {
+    @apply min-h-11 w-full rounded border border-[#7C888A] bg-sheet px-3 py-2 text-base text-ink placeholder:text-[#667174];
   }
 
-  .safe-area-inset-bottom {
-    padding-bottom: env(safe-area-inset-bottom, 0);
+  .link {
+    @apply font-semibold underline decoration-rule decoration-2 underline-offset-4 hover:decoration-ink;
   }
 
-  .font-mono {
-    font-family: 'Space Mono', monospace;
+  /* Rails on sleepers, seen from above, as far as --done. Clipped, never stretched. */
+  .laid {
+    clip-path: inset(0 calc(100% - var(--done, 100%)) 0 0);
+    background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='18'%3E%3Cpath d='M3 0h4v18H3z' fill='%23727E80'/%3E%3C/svg%3E")
+      repeat-x left center;
+
+    &::after {
+      content: '';
+      @apply absolute inset-0;
+      background: linear-gradient(theme('colors.ink') 0 0) 0 2.75px / 100% 2.5px no-repeat, linear-gradient(theme('colors.ink') 0 0) 0 12.75px / 100% 2.5px no-repeat;
+    }
+  }
+  .railhead {
+    transform: translateX(var(--done));
+  }
+  /* carries .gap on: clipped like it to share its pixel row, and lapped 1px so no seam shows */
+  .overrun {
+    margin-left: -1px;
+    clip-path: inset(0);
+  }
+
+  .tab {
+    @apply relative isolate flex min-h-[60px] flex-col items-center justify-center gap-0.5 text-[13px] font-semibold;
+
+    &::before {
+      content: '';
+      @apply absolute inset-0 -z-10 bg-board;
+      clip-path: inset(100% 0 0 0);
+    }
+    &.tab-on::before {
+      clip-path: inset(0);
+    }
+  }
+
+  /* One table for both sizes: rows of a table on a desk, a stacked slip on a phone */
+  .data {
+    @apply w-full text-left;
+
+    thead th {
+      @apply border-b-2 border-ink px-3 py-2 align-bottom text-sm font-semibold text-muted;
+    }
+    tbody tr {
+      @apply relative border-b border-rule last:border-0;
+    }
+    tbody td {
+      @apply px-3 py-3 align-middle;
+    }
+    .num {
+      @apply text-right;
+    }
+  }
+
+  @media screen and (max-width: 1023px) {
+    .data {
+      display: block;
+
+      thead {
+        display: none;
+      }
+      tbody {
+        display: block;
+      }
+      tbody tr {
+        @apply grid grid-cols-[1fr_auto] items-center gap-x-4 gap-y-1.5 p-4;
+      }
+      tbody td {
+        @apply block p-0 text-left;
+      }
+      td[data-label] {
+        @apply col-span-2 flex items-center justify-between gap-4 text-right;
+      }
+      td[data-label]::before {
+        content: attr(data-label);
+        @apply text-sm text-muted;
+      }
+    }
+  }
+}
+
+/* Motion: ../DESIGN.md. Everything above is the finished state; "screen" keeps it finished on paper. */
+@media screen and (prefers-reduced-motion: no-preference) {
+  /* Something changed while you watched */
+  .laid,
+  .railhead,
+  .gap,
+  .gauge {
+    transition: 300ms cubic-bezier(0.4, 0, 0.2, 1);
+    transition-property: clip-path, transform;
+  }
+  /* the old lamp goes out, then the new one lights */
+  .lamp {
+    transition: opacity 120ms ease-out 90ms;
+
+    &.opacity-0 {
+      transition: opacity 90ms ease-in;
+    }
+  }
+  .train {
+    transition: transform 160ms cubic-bezier(0.4, 0, 0.2, 1);
+  }
+  .tab::before {
+    transition: clip-path 130ms ease-out;
+  }
+  .press {
+    transition: transform 70ms ease-out;
+
+    &:active:not(:disabled) {
+      transform: translateY(2px);
+      transition-duration: 0s;
+    }
+  }
+
+  /* Track laying: sleepers drop in panels, the rails and railhead run over them, then the gap opens */
+  .laying {
+    --at: calc(var(--line, 0) * 25ms);
+
+    .laid {
+      animation: lay 460ms steps(14, start) var(--at) backwards;
+
+      &::after {
+        animation: lay 440ms linear calc(var(--at) + 60ms) backwards;
+      }
+    }
+    .railhead {
+      animation: advance 440ms linear calc(var(--at) + 60ms) backwards;
+    }
+    .gap {
+      animation: open-gap 180ms ease-out calc(var(--at) + 500ms) backwards;
+    }
+    .overrun {
+      animation: overrun 100ms ease-out calc(var(--at) + 680ms) backwards;
+    }
+    /* one end is on its post, the other comes down on the second */
+    .name-board {
+      transform-origin: 14% 100%;
+      animation: seat 380ms backwards;
+    }
+  }
+
+  /* A drawer pulled from the edge it lives on. In the centre, only a form put down. */
+  dialog[open] {
+    animation: pull-up 200ms cubic-bezier(0.2, 0.8, 0.2, 1);
+
+    &::backdrop {
+      animation: appear 150ms ease-out;
+    }
+  }
+  @media (min-width: 1024px) {
+    dialog[open] {
+      animation: appear 110ms ease-out;
+    }
+    dialog.side[open] {
+      animation: pull-left 200ms cubic-bezier(0.2, 0.8, 0.2, 1);
+    }
+  }
+}
+
+@keyframes lay {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+  to {
+    clip-path: inset(0 calc(100% - var(--done, 100%)) 0 0);
+  }
+}
+@keyframes advance {
+  from {
+    transform: none;
+  }
+}
+@keyframes open-gap {
+  from {
+    clip-path: inset(0 calc(100% - var(--done)) 0 var(--done));
+  }
+}
+@keyframes overrun {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+  to {
+    clip-path: inset(0);
+  }
+}
+@keyframes seat {
+  from {
+    transform: rotate(-2.5deg);
+    animation-timing-function: cubic-bezier(0.5, 0, 0.9, 0.6);
+  }
+  60% {
+    transform: none;
+    animation-timing-function: ease-out;
+  }
+  78% {
+    transform: rotate(-0.35deg);
+    animation-timing-function: ease-in;
+  }
+}
+@keyframes pull-up {
+  from {
+    transform: translateY(100%);
+  }
+}
+@keyframes pull-left {
+  from {
+    transform: translateX(100%);
+  }
+}
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}
+
+@media print {
+  @page {
+    margin: 14mm;
+  }
+  html,
+  body {
+    background: #fff;
+  }
+  * {
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+  .sheet {
+    border: 0;
+  }
+  section,
+  tr {
+    break-inside: avoid;
   }
 }

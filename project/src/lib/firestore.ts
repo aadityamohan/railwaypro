@@ -1,19 +1,22 @@
 import {
   collection,
   doc,
-  addDoc,
+  arrayUnion,
   setDoc,
   updateDoc,
   deleteDoc,
   getDoc,
+  increment,
+  onSnapshot,
   serverTimestamp,
   query,
   orderBy,
   limit,
+  where,
   Timestamp,
 } from 'firebase/firestore'
 import { db } from './firebase'
-import type { AppUser } from '@/types'
+import type { AppUser, PaymentEntry } from '@/types'
 
 // Top-level collections
 export const COLLECTIONS = {
@@ -45,9 +48,28 @@ export const cColRef = (companyId: string, sub: string) =>
 export const cDocRef = (companyId: string, sub: string, id: string) =>
   doc(db, COLLECTIONS.COMPANIES, companyId, sub, id)
 
+/**
+ * Firestore saves on the device at once, but its promise waits for the server, forever with no
+ * signal. So wait only briefly: after that the write is queued and will sync by itself.
+ * Permission errors come back quickly and still reach the caller.
+ */
+async function saved(write: Promise<void>) {
+  const queued = navigator.onLine ? 4000 : 0
+  write.catch((err) => console.error('[firestore] write failed:', err))
+  await Promise.race([write, new Promise<void>((done) => setTimeout(done, queued))])
+}
+
+async function create(companyId: string, sub: string, data: Record<string, unknown>) {
+  const ref = doc(cColRef(companyId, sub))
+  await saved(setDoc(ref, data))
+  return ref
+}
+
 // Company CRUD
 function genCode(): string {
-  return Math.random().toString(36).substring(2, 8).toUpperCase()
+  // Anyone holding a code can join, so it must not be guessable. No 0/O or 1/I.
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
+  return Array.from(crypto.getRandomValues(new Uint8Array(6)), (b) => alphabet[b % 32]).join('')
 }
 
 export async function createCompany(name: string, user: AppUser): Promise<string> {
@@ -99,7 +121,7 @@ export function writeAuditLog(
     return
   }
   try {
-    addDoc(cColRef(user.companyId, SUB.AUDIT_LOGS), {
+    setDoc(doc(cColRef(user.companyId, SUB.AUDIT_LOGS)), {
       action,
       entity,
       entityId,
@@ -115,7 +137,7 @@ export function writeAuditLog(
 
 // Projects
 export async function createProject(data: Record<string, unknown>, user: AppUser) {
-  const ref = await addDoc(cColRef(user.companyId!, SUB.PROJECTS), {
+  const ref = await create(user.companyId!, SUB.PROJECTS, {
     ...data,
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
@@ -125,21 +147,21 @@ export async function createProject(data: Record<string, unknown>, user: AppUser
 }
 
 export async function updateProject(id: string, data: Record<string, unknown>, user: AppUser) {
-  await updateDoc(cDocRef(user.companyId!, SUB.PROJECTS, id), {
+  await saved(updateDoc(cDocRef(user.companyId!, SUB.PROJECTS, id), {
     ...data,
     updatedAt: serverTimestamp(),
-  })
+  }))
   writeAuditLog(user, 'updated', 'project', id, `Updated project`)
 }
 
 export async function deleteProject(id: string, user: AppUser) {
-  await deleteDoc(cDocRef(user.companyId!, SUB.PROJECTS, id))
+  await saved(deleteDoc(cDocRef(user.companyId!, SUB.PROJECTS, id)))
   writeAuditLog(user, 'deleted', 'project', id, `Deleted project`)
 }
 
 // Tasks
 export async function createTask(data: Record<string, unknown>, user: AppUser) {
-  const ref = await addDoc(cColRef(user.companyId!, SUB.TASKS), {
+  const ref = await create(user.companyId!, SUB.TASKS, {
     ...data,
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
@@ -149,16 +171,21 @@ export async function createTask(data: Record<string, unknown>, user: AppUser) {
 }
 
 export async function updateTask(id: string, data: Record<string, unknown>, user: AppUser) {
-  await updateDoc(cDocRef(user.companyId!, SUB.TASKS, id), {
+  await saved(updateDoc(cDocRef(user.companyId!, SUB.TASKS, id), {
     ...data,
     updatedAt: serverTimestamp(),
-  })
+  }))
   writeAuditLog(user, 'updated', 'task', id, `Updated task`)
+}
+
+export async function deleteTask(id: string, user: AppUser) {
+  await saved(deleteDoc(cDocRef(user.companyId!, SUB.TASKS, id)))
+  writeAuditLog(user, 'deleted', 'task', id, `Deleted task`)
 }
 
 // Workers
 export async function createWorker(data: Record<string, unknown>, user: AppUser) {
-  const ref = await addDoc(cColRef(user.companyId!, SUB.WORKERS), {
+  const ref = await create(user.companyId!, SUB.WORKERS, {
     ...data,
     createdAt: serverTimestamp(),
   })
@@ -167,21 +194,21 @@ export async function createWorker(data: Record<string, unknown>, user: AppUser)
 }
 
 export async function updateWorker(id: string, data: Record<string, unknown>, user: AppUser) {
-  await updateDoc(cDocRef(user.companyId!, SUB.WORKERS, id), {
+  await saved(updateDoc(cDocRef(user.companyId!, SUB.WORKERS, id), {
     ...data,
     updatedAt: serverTimestamp(),
-  })
+  }))
   writeAuditLog(user, 'updated', 'worker', id, `Updated worker`)
 }
 
 export async function deleteWorker(id: string, user: AppUser) {
-  await deleteDoc(cDocRef(user.companyId!, SUB.WORKERS, id))
+  await saved(deleteDoc(cDocRef(user.companyId!, SUB.WORKERS, id)))
   writeAuditLog(user, 'deleted', 'worker', id, `Deleted worker`)
 }
 
 // Equipment
 export async function createEquipment(data: Record<string, unknown>, user: AppUser) {
-  const ref = await addDoc(cColRef(user.companyId!, SUB.EQUIPMENT), {
+  const ref = await create(user.companyId!, SUB.EQUIPMENT, {
     ...data,
     createdAt: serverTimestamp(),
   })
@@ -190,16 +217,16 @@ export async function createEquipment(data: Record<string, unknown>, user: AppUs
 }
 
 export async function updateEquipment(id: string, data: Record<string, unknown>, user: AppUser) {
-  await updateDoc(cDocRef(user.companyId!, SUB.EQUIPMENT, id), {
+  await saved(updateDoc(cDocRef(user.companyId!, SUB.EQUIPMENT, id), {
     ...data,
     updatedAt: serverTimestamp(),
-  })
+  }))
   writeAuditLog(user, 'updated', 'equipment', id, `Updated equipment`)
 }
 
 // Inventory
 export async function createInventoryItem(data: Record<string, unknown>, user: AppUser) {
-  const ref = await addDoc(cColRef(user.companyId!, SUB.INVENTORY), {
+  const ref = await create(user.companyId!, SUB.INVENTORY, {
     ...data,
     createdAt: serverTimestamp(),
   })
@@ -208,16 +235,26 @@ export async function createInventoryItem(data: Record<string, unknown>, user: A
 }
 
 export async function updateInventoryItem(id: string, data: Record<string, unknown>, user: AppUser) {
-  await updateDoc(cDocRef(user.companyId!, SUB.INVENTORY, id), {
+  await saved(updateDoc(cDocRef(user.companyId!, SUB.INVENTORY, id), {
     ...data,
     updatedAt: serverTimestamp(),
-  })
+  }))
   writeAuditLog(user, 'updated', 'inventory', id, `Updated inventory item`)
+}
+
+/** Add or use stock. Relative, so two people adjusting at once do not overwrite each other. */
+export async function adjustStock(id: string, change: number, status: string, user: AppUser) {
+  await saved(updateDoc(cDocRef(user.companyId!, SUB.INVENTORY, id), {
+    quantity: increment(change),
+    status,
+    updatedAt: serverTimestamp(),
+  }))
+  writeAuditLog(user, 'updated', 'inventory', id, `${change > 0 ? 'Added' : 'Used'} ${Math.abs(change)} units of stock`)
 }
 
 // Incidents
 export async function createIncident(data: Record<string, unknown>, user: AppUser) {
-  const ref = await addDoc(cColRef(user.companyId!, SUB.INCIDENTS), {
+  const ref = await create(user.companyId!, SUB.INCIDENTS, {
     ...data,
     createdAt: serverTimestamp(),
   })
@@ -233,16 +270,25 @@ export async function upsertChecklistItem(
   user: AppUser
 ) {
   const id = `${user.uid}_${date}_${itemId}`
-  await setDoc(
+  await saved(setDoc(
     cDocRef(user.companyId!, SUB.SAFETY_CHECKLIST, id),
     { userId: user.uid, date, itemId, checked, updatedAt: serverTimestamp() },
     { merge: true }
+  ))
+}
+
+/** The ids this user has ticked on the given day. Returns the unsubscribe function. */
+export function watchChecklist(date: string, user: AppUser, onChange: (ids: Set<string>) => void) {
+  return onSnapshot(
+    query(cColRef(user.companyId!, SUB.SAFETY_CHECKLIST), where('userId', '==', user.uid), where('date', '==', date)),
+    (snap) => onChange(new Set(snap.docs.filter((d) => d.data().checked).map((d) => d.data().itemId as string))),
+    (err) => console.error('[safetyChecklist] snapshot error:', err)
   )
 }
 
 // Retailers / Payments
 export async function createRetailer(data: Record<string, unknown>, user: AppUser) {
-  const ref = await addDoc(cColRef(user.companyId!, SUB.RETAILERS), {
+  const ref = await create(user.companyId!, SUB.RETAILERS, {
     ...data,
     payments: [],
     createdAt: serverTimestamp(),
@@ -251,34 +297,29 @@ export async function createRetailer(data: Record<string, unknown>, user: AppUse
   return ref.id
 }
 
-export async function recordPayment(
-  id: string,
-  payments: { amount: number; date: string; note?: string }[],
-  user: AppUser
-) {
-  await updateDoc(cDocRef(user.companyId!, SUB.RETAILERS, id), {
-    payments,
+export async function recordPayment(id: string, payment: Omit<PaymentEntry, 'id'>, user: AppUser) {
+  const { note, ...rest } = payment
+  // arrayUnion, so two people recording at once both count; the id keeps equal payments apart.
+  // Firestore rejects undefined, so an empty note is left out.
+  const entry: PaymentEntry = { id: crypto.randomUUID(), ...rest, ...(note ? { note } : {}) }
+  await saved(updateDoc(cDocRef(user.companyId!, SUB.RETAILERS, id), {
+    payments: arrayUnion(entry),
     updatedAt: serverTimestamp(),
-  })
-  writeAuditLog(user, 'payment_recorded', 'retailer', id, `Recorded payment`)
+  }))
+  writeAuditLog(user, 'payment_recorded', 'retailer', id, `Recorded a payment of ₹${rest.amount.toLocaleString('en-IN')}`)
 }
 
 export async function updateRetailerDue(id: string, totalDue: number, user: AppUser) {
-  await updateDoc(cDocRef(user.companyId!, SUB.RETAILERS, id), {
+  await saved(updateDoc(cDocRef(user.companyId!, SUB.RETAILERS, id), {
     totalDue,
     updatedAt: serverTimestamp(),
-  })
+  }))
   writeAuditLog(user, 'updated', 'retailer', id, `Updated total due`)
 }
 
 export async function deleteRetailer(id: string, user: AppUser) {
-  await deleteDoc(cDocRef(user.companyId!, SUB.RETAILERS, id))
+  await saved(deleteDoc(cDocRef(user.companyId!, SUB.RETAILERS, id)))
   writeAuditLog(user, 'deleted', 'retailer', id, `Deleted retailer`)
-}
-
-// Recent audit logs query factory
-export function recentAuditLogsQuery(companyId: string) {
-  return query(cColRef(companyId, SUB.AUDIT_LOGS), orderBy('timestamp', 'desc'), limit(4))
 }
 
 export function tsToString(ts: Timestamp | string | null | undefined): string {

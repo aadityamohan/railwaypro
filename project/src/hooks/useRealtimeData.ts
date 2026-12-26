@@ -1,5 +1,5 @@
 import { useEffect } from 'react'
-import { onSnapshot, query, orderBy } from 'firebase/firestore'
+import { onSnapshot, query, orderBy, limit, type QueryConstraint } from 'firebase/firestore'
 import { cColRef, SUB, tsToString } from '@/lib/firestore'
 import { useStore, useCurrentUser } from '@/store'
 import type {
@@ -28,11 +28,9 @@ function snapToArr<T>(snap: { docs: { id: string; data: () => Record<string, unk
   })
 }
 
-const onErr = (col: string) => (err: Error) => console.error(`[${col}] snapshot error:`, err)
-
 export function useRealtimeData() {
   const currentUser = useCurrentUser()
-  const { setProjects, setTasks, setWorkers, setEquipment, setInventory, setIncidents, setAuditLogs, setRetailers } =
+  const { setProjects, setTasks, setWorkers, setEquipment, setInventory, setIncidents, setAuditLogs, setRetailers, setLoaded } =
     useStore()
 
   const companyId = currentUser?.companyId
@@ -41,59 +39,36 @@ export function useRealtimeData() {
   useEffect(() => {
     if (!companyId) return
 
+    // Pages wait for every list, so a report never shows ₹0 for something still on its way
+    let waiting = 0
     const unsubs: (() => void)[] = []
-
-    unsubs.push(
-      onSnapshot(query(cColRef(companyId, SUB.PROJECTS), orderBy('createdAt', 'desc')), (snap) => {
-        setProjects(snapToArr<Project>(snap))
-      }, onErr('projects'))
-    )
-
-    unsubs.push(
-      onSnapshot(query(cColRef(companyId, SUB.TASKS), orderBy('createdAt', 'desc')), (snap) => {
-        setTasks(snapToArr<Task>(snap))
-      }, onErr('tasks'))
-    )
-
-    unsubs.push(
-      onSnapshot(query(cColRef(companyId, SUB.WORKERS), orderBy('name', 'asc')), (snap) => {
-        setWorkers(snapToArr<Worker>(snap))
-      }, onErr('workers'))
-    )
-
-    unsubs.push(
-      onSnapshot(query(cColRef(companyId, SUB.EQUIPMENT), orderBy('name', 'asc')), (snap) => {
-        setEquipment(snapToArr<Equipment>(snap))
-      }, onErr('equipment'))
-    )
-
-    unsubs.push(
-      onSnapshot(query(cColRef(companyId, SUB.INVENTORY), orderBy('name', 'asc')), (snap) => {
-        setInventory(snapToArr<InventoryItem>(snap))
-      }, onErr('inventory'))
-    )
-
-    unsubs.push(
-      onSnapshot(query(cColRef(companyId, SUB.INCIDENTS), orderBy('createdAt', 'desc')), (snap) => {
-        setIncidents(snapToArr<Incident>(snap))
-      }, onErr('incidents'))
-    )
-
-    // Workers may write audit entries but not read them (firestore.rules)
-    if (role !== 'worker') {
+    function watch<T>(sub: string, order: QueryConstraint[], set: (rows: T[]) => void) {
+      waiting++
+      let answered = false
+      const answer = () => {
+        if (answered) return
+        answered = true
+        if (--waiting === 0) setLoaded()
+      }
       unsubs.push(
-        onSnapshot(query(cColRef(companyId, SUB.AUDIT_LOGS), orderBy('timestamp', 'desc')), (snap) => {
-          setAuditLogs(snapToArr<AuditLog>(snap))
-        }, onErr('auditLogs'))
+        onSnapshot(query(cColRef(companyId!, sub), ...order),
+          (snap) => { set(snapToArr<T>(snap)); answer() },
+          (err) => { console.error(`[${sub}] snapshot error:`, err); answer() })
       )
     }
 
-    unsubs.push(
-      onSnapshot(query(cColRef(companyId, SUB.RETAILERS), orderBy('createdAt', 'desc')), (snap) => {
-        setRetailers(snapToArr<Retailer>(snap))
-      }, onErr('retailers'))
-    )
+    const newest = [orderBy('createdAt', 'desc')]
+    const byName = [orderBy('name', 'asc')]
+    watch<Project>(SUB.PROJECTS, newest, setProjects)
+    watch<Task>(SUB.TASKS, newest, setTasks)
+    watch<Worker>(SUB.WORKERS, byName, setWorkers)
+    watch<Equipment>(SUB.EQUIPMENT, byName, setEquipment)
+    watch<InventoryItem>(SUB.INVENTORY, byName, setInventory)
+    watch<Incident>(SUB.INCIDENTS, newest, setIncidents)
+    watch<Retailer>(SUB.RETAILERS, newest, setRetailers)
+    // Workers may write audit entries but not read them (firestore.rules)
+    if (role !== 'worker') watch<AuditLog>(SUB.AUDIT_LOGS, [orderBy('timestamp', 'desc'), limit(50)], setAuditLogs)
 
     return () => unsubs.forEach((u) => u())
-  }, [companyId, role, setProjects, setTasks, setWorkers, setEquipment, setInventory, setIncidents, setAuditLogs, setRetailers])
+  }, [companyId, role, setProjects, setTasks, setWorkers, setEquipment, setInventory, setIncidents, setAuditLogs, setRetailers, setLoaded])
 }

@@ -8,9 +8,14 @@
     "build": "tsc && vite build",
     "preview": "vite preview",
     "seed": "node --env-file=.env --import tsx scripts/seed.ts",
-    "seed:dummy": "node --import tsx scripts/seed-dummy.ts"
+    "seed:dummy": "node --import tsx scripts/seed-dummy.ts",
+    "test": "node --import tsx src/lib/insights.test.ts",
+    "emulators": "firebase emulators:start --only auth,firestore --project railwaypro-17927",
+    "dev:emulator": "VITE_USE_EMULATOR=1 vite --port 5199",
+    "seed:emulator": "FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 npm run seed:dummy"
   },
   "dependencies": {
+    "@fontsource/anek-devanagari": "^6.0.0",
     "firebase": "^10.12.0",
     "lucide-react": "^0.378.0",
     "react": "^18.3.1",

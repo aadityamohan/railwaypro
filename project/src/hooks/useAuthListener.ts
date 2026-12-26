@@ -16,6 +16,7 @@ export function useAuthListener() {
           setCurrentUser(null)
         }
       } else {
+        useStore.getState().clearData() // the next person on this device must not see it
         setCurrentUser(null)
       }
       setAuthLoading(false)

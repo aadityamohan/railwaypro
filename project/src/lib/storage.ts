@@ -1,22 +1,14 @@
-import { ref, uploadBytes, getDownloadURL, deleteObject } from 'firebase/storage'
+import { ref, uploadBytes, getDownloadURL } from 'firebase/storage'
 import { storage } from './firebase'
 
 export async function uploadImage(
   file: File,
   path: string
 ): Promise<string> {
+  if (!navigator.onLine) throw new Error('No signal') // Storage would keep retrying for ten minutes
   const storageRef = ref(storage, path)
   await uploadBytes(storageRef, file)
   return getDownloadURL(storageRef)
-}
-
-export async function deleteImage(url: string): Promise<void> {
-  try {
-    const storageRef = ref(storage, url)
-    await deleteObject(storageRef)
-  } catch {
-    // ignore if file doesn't exist
-  }
 }
 
 export function inventoryBillPath(itemId: string, fileName: string) {

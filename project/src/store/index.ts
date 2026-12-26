@@ -12,12 +12,6 @@ import type {
   Retailer,
 } from '@/types'
 
-interface UIState {
-  drawerOpen: boolean
-  activeModal: string | null
-  modalPayload: Record<string, unknown> | null
-}
-
 interface AppState {
   // Auth
   currentUser: AppUser | null
@@ -33,14 +27,15 @@ interface AppState {
   auditLogs: AuditLog[]
   retailers: Retailer[]
 
-  // UI
-  ui: UIState
+  /** false until every list has answered once, so pages do not claim to be empty */
+  loaded: boolean
 
   // Auth actions
   setCurrentUser: (user: AppUser | null) => void
   setAuthLoading: (loading: boolean) => void
 
   // Data setters
+  setLoaded: () => void
   setProjects: (projects: Project[]) => void
   setTasks: (tasks: Task[]) => void
   setWorkers: (workers: Worker[]) => void
@@ -50,11 +45,7 @@ interface AppState {
   setAuditLogs: (logs: AuditLog[]) => void
   setRetailers: (retailers: Retailer[]) => void
 
-  // UI actions
-  openDrawer: () => void
-  closeDrawer: () => void
-  openModal: (name: string, payload?: Record<string, unknown>) => void
-  closeModal: () => void
+  clearData: () => void
 }
 
 export const useStore = create<AppState>()(
@@ -74,18 +65,14 @@ export const useStore = create<AppState>()(
       auditLogs: [],
       retailers: [],
 
-      // UI
-      ui: {
-        drawerOpen: false,
-        activeModal: null,
-        modalPayload: null,
-      },
+      loaded: false,
 
       // Auth actions
       setCurrentUser: (user) => set({ currentUser: user }),
       setAuthLoading: (loading) => set({ authLoading: loading }),
 
       // Data setters
+      setLoaded: () => set({ loaded: true }),
       setProjects: (projects) => set({ projects }),
       setTasks: (tasks) => set({ tasks }),
       setWorkers: (workers) => set({ workers }),
@@ -95,13 +82,11 @@ export const useStore = create<AppState>()(
       setAuditLogs: (logs) => set({ auditLogs: logs }),
       setRetailers: (retailers) => set({ retailers }),
 
-      // UI actions
-      openDrawer: () => set((s) => ({ ui: { ...s.ui, drawerOpen: true } })),
-      closeDrawer: () => set((s) => ({ ui: { ...s.ui, drawerOpen: false } })),
-      openModal: (name, payload = {}) =>
-        set((s) => ({ ui: { ...s.ui, activeModal: name, modalPayload: payload } })),
-      closeModal: () =>
-        set((s) => ({ ui: { ...s.ui, activeModal: null, modalPayload: null } })),
+      clearData: () =>
+        set({
+          projects: [], tasks: [], workers: [], equipment: [],
+          inventory: [], incidents: [], auditLogs: [], retailers: [], loaded: false,
+        }),
     }),
     { name: 'railbuild-store' }
   )
@@ -118,4 +103,10 @@ export const useInventory = () => useStore((s) => s.inventory)
 export const useIncidents = () => useStore((s) => s.incidents)
 export const useAuditLogs = () => useStore((s) => s.auditLogs)
 export const useRetailers = () => useStore((s) => s.retailers)
-export const useUI = () => useStore((s) => s.ui)
+export const useLoaded = () => useStore((s) => s.loaded)
+
+/** What firestore.rules let this person do */
+export const useCan = () => {
+  const role = useStore((s) => s.currentUser?.role)
+  return { edit: role === 'admin' || role === 'manager', remove: role === 'admin' }
+}
